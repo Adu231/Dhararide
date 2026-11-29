@@ -1,0 +1,174 @@
+// Exact TypeScript mirrors of DharRide Flutter models in lib/data/models/
+
+export type UserRole = 'customer' | 'driver' | 'admin';
+
+export type AppLanguage = 'en' | 'mr';
+
+export type DriverVerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+
+export type DriverAvailability = 'online' | 'offline';
+
+export type RideStatus =
+  | 'searching'
+  | 'driverAccepted'
+  | 'driverArriving'
+  | 'driverArrived'
+  | 'rideStarted'
+  | 'rideCompleted'
+  | 'cancelled';
+
+export type PaymentMethod = 'cash' | 'onlineUpi';
+
+export type PaymentStatus = 'pending' | 'completed';
+
+export type ComplaintStatus = 'open' | 'inProgress' | 'resolved';
+
+export type DocumentType =
+  | 'aadhaarFront'
+  | 'aadhaarBack'
+  | 'drivingLicenceFront'
+  | 'drivingLicenceBack'
+  | 'rcBook'
+  | 'driverProfilePhoto';
+
+export interface UserModel {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  role: UserRole;
+  language: AppLanguage;
+  profileImage?: string;
+  isSuspended: boolean;
+  createdAt: string;
+}
+
+export interface DriverDocumentItem {
+  type: DocumentType;
+  fileName: string;
+  fileSizeBytes: number;
+  uploadedAt: string;
+  isMasked: boolean;
+  secureStorageKey: string;
+  // Signed temporary preview URL returned only to authenticated Admins
+  signedPreviewUrl?: string;
+}
+
+export interface DriverDocuments {
+  aadhaarFront?: DriverDocumentItem;
+  aadhaarBack?: DriverDocumentItem;
+  drivingLicenceFront?: DriverDocumentItem;
+  drivingLicenceBack?: DriverDocumentItem;
+  rcBook?: DriverDocumentItem;
+  driverPhoto?: DriverDocumentItem;
+  documentConsentGiven: boolean;
+  consentTimestamp?: string;
+  maskedAadhaarLast4?: string;
+}
+
+export interface DriverModel {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string;
+  autoNumber: string;
+  upiId?: string;
+  verificationStatus: DriverVerificationStatus;
+  rejectionReason?: string;
+  availability: DriverAvailability;
+  rating: number;
+  totalRides: number;
+  totalEarnings: number;
+  currentLatitude?: number;
+  currentLongitude?: number;
+  lastLocationUpdate?: string;
+  createdAt: string;
+  documents?: DriverDocuments;
+}
+
+export interface LocationPointModel {
+  placeName: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface RideModel {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  driverId?: string;
+  driverName?: string;
+  driverPhone?: string;
+  autoNumber?: string;
+  driverRating?: number;
+  driverUpiId?: string;
+  pickup: LocationPointModel;
+  destination: LocationPointModel;
+  suggestedFare: number;
+  finalFare?: number;
+  status: RideStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  transactionId?: string;
+  passengerCount: number;
+  cancelReason?: string;
+  ratingGiven?: number;
+  ratingComment?: string;
+  createdAt: string;
+  acceptedAt?: string;
+  completedAt?: string;
+}
+
+export interface ComplaintModel {
+  id: string;
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  rideId?: string;
+  category: string;
+  description: string;
+  status: ComplaintStatus;
+  adminNotes?: string;
+  createdAt: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  type: 'driver_verification' | 'registration' | 'ride_alert' | 'complaint';
+  title: string;
+  message: string;
+  timestamp: string;
+  isRead: boolean;
+  targetRoute?: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  rideId: string;
+  customerId: string;
+  customerName: string;
+  driverId?: string;
+  driverName?: string;
+  amount: number;
+  platformFee: number; // Always 0 (Zero-commission model)
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  transactionId?: string;
+  createdAt: string;
+}
+
+export interface DashboardStats {
+  totalCustomers: number;
+  totalDrivers: number;
+  pendingDrivers: number;
+  approvedDrivers: number;
+  rejectedDrivers: number;
+  totalRides: number;
+  activeRides: number;
+  completedRides: number;
+  cancelledRides: number;
+  totalDriverFareVolume: number;
+}
+
