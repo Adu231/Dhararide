@@ -31,13 +31,6 @@ import '../../features/driver/driver_profile_screen.dart';
 import '../../features/driver/active_ride_driver_screen.dart';
 import '../../features/driver/pending_approval_screen.dart';
 
-import '../../features/admin/admin_dashboard_screen.dart';
-import '../../features/admin/admin_users_screen.dart';
-import '../../features/admin/admin_drivers_screen.dart';
-import '../../features/admin/admin_rides_screen.dart';
-import '../../features/admin/admin_complaints_screen.dart';
-import '../../features/admin/admin_announcements_screen.dart';
-
 import '../../features/common/ride_detail_screen.dart';
 import '../../features/notifications/notification_settings_screen.dart';
 
@@ -74,7 +67,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           }
           return '/driver/home';
         } else if (user.role == UserRole.admin) {
-          return '/admin/dashboard';
+          // Admin Panel is exclusively hosted on the separate React web portal
+          return '/login';
         } else {
           // Customer is allowed to access /register to upgrade to Driver role without duplicate accounts
           if (loc == '/register') {
@@ -98,9 +92,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return '/driver/home';
         }
       } else if (user.role == UserRole.admin) {
-        if (loc.startsWith('/customer') || (loc.startsWith('/driver') && loc != '/driver/home')) {
-          return '/admin/dashboard';
-        }
+        return '/login';
       }
 
       return null;
@@ -213,32 +205,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/driver/pending',
         builder: (context, state) => const PendingApprovalScreen(),
-      ),
-
-      // Admin Flow Screens
-      GoRoute(
-        path: '/admin/dashboard',
-        builder: (context, state) => const AdminDashboardScreen(),
-      ),
-      GoRoute(
-        path: '/admin/users',
-        builder: (context, state) => const AdminUsersScreen(),
-      ),
-      GoRoute(
-        path: '/admin/drivers',
-        builder: (context, state) => const AdminDriversScreen(),
-      ),
-      GoRoute(
-        path: '/admin/rides',
-        builder: (context, state) => const AdminRidesScreen(),
-      ),
-      GoRoute(
-        path: '/admin/complaints',
-        builder: (context, state) => const AdminComplaintsScreen(),
-      ),
-      GoRoute(
-        path: '/admin/announcements',
-        builder: (context, state) => const AdminAnnouncementsScreen(),
       ),
 
       // Common Receipt

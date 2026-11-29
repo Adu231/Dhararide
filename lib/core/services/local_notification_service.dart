@@ -922,7 +922,6 @@ class LocalNotificationService {
       return;
     }
     if (actionId == actionManageAlerts) {
-      _navigateTo('/admin/announcements');
       return;
     }
 
@@ -938,13 +937,6 @@ class LocalNotificationService {
           _navigateTo('/driver/rides');
         } else {
           _navigateTo('/driver/active-ride');
-        }
-      } else if (currentRole == UserRole.admin) {
-        if (typeName == NotificationType.systemAlert.name ||
-            typeName == NotificationType.announcement.name) {
-          _navigateTo('/admin/announcements');
-        } else {
-          _navigateTo('/admin/rides');
         }
       } else {
         // Customer default

@@ -50,7 +50,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
               context.go('/driver/home');
             }
           } else if (currentUser.role == UserRole.admin) {
-            context.go('/admin/dashboard');
+            // Admin Panel is only accessible via the separate web portal
+            ref.read(currentUserProvider.notifier).logout();
+            context.go('/login');
           } else {
             context.go('/customer/home');
           }

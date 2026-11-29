@@ -612,8 +612,6 @@ class _CustomerNotificationsScreenState
                 _buildRoleChip(UserRole.customer, isMr ? 'ग्राहक' : 'Customer', Icons.person_outline),
                 const SizedBox(width: 6),
                 _buildRoleChip(UserRole.driver, isMr ? 'चालक' : 'Driver', Icons.electric_rickshaw_outlined),
-                const SizedBox(width: 6),
-                _buildRoleChip(UserRole.admin, isMr ? 'ॲडमिन' : 'Admin', Icons.shield_outlined),
               ],
             ),
           ),

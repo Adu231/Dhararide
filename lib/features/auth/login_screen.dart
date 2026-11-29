@@ -106,6 +106,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final existingUser = userRepo.getUserByPhone(phone);
 
       if (existingUser != null) {
+        if (existingUser.role == UserRole.admin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                strings.isMr
+                    ? 'ॲडमिन पॅनेल केवळ वेब पोर्टलवरून उपलब्ध आहे.'
+                    : 'Admin Panel is only accessible via the separate web portal.',
+              ),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return;
+        }
+
         // 1. Existing Account Flow: Restore authenticated session
         // Clear previous state to prevent leakage
         ref.read(currentDriverProvider.notifier).setDriver(null);
@@ -130,8 +144,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           } else {
             context.go('/driver/home');
           }
-        } else if (existingUser.role == UserRole.admin) {
-          context.go('/admin/dashboard');
         } else {
           context.go('/customer/home');
         }
@@ -489,14 +501,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         label: strings.demoDriverBtn,
                         phone: DemoData.demoDriverUser.phone,
                         icon: Icons.electric_rickshaw_outlined,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildQuickDemoChip(
-                        label: strings.demoAdminBtn,
-                        phone: DemoData.demoAdmin.phone,
-                        icon: Icons.shield_outlined,
                       ),
                     ),
                   ],
