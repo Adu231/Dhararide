@@ -27,6 +27,7 @@ export const RidesPage: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Failed to load rides');
     } finally {
       setLoading(false);
+
     }
   };
 
@@ -83,8 +84,8 @@ export const RidesPage: React.FC = () => {
               setPage(1);
             }}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${tab === t.key
-                ? 'bg-[#111111] text-[#FFC107]'
-                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+              ? 'bg-[#111111] text-[#FFC107]'
+              : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
               }`}
           >
             {t.label}
