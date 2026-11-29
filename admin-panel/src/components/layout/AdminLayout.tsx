@@ -5,6 +5,7 @@ import {
   Car,
   ChevronLeft,
   ChevronRight,
+  Database,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -24,6 +25,7 @@ const navItems = [
   { to: '/drivers', label: 'Drivers & KYC', icon: Car },
   { to: '/rides', label: 'Rides', icon: Navigation },
   { to: '/support', label: 'Feedback & Support', icon: MessageSquareWarning },
+  { to: '/backup-reports', label: 'Data Backup & Reports', icon: Database },
   { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];

@@ -172,3 +172,46 @@ export interface DashboardStats {
   totalDriverFareVolume: number;
 }
 
+export type ReportEntityType =
+  | 'customers'
+  | 'drivers'
+  | 'rides'
+  | 'payments'
+  | 'complaints'
+  | 'notifications'
+  | 'settings';
+
+export type BackupType = 'manual' | 'scheduled';
+export type BackupStatus = 'completed' | 'in_progress' | 'failed';
+
+export interface BackupRecord {
+  id: string;
+  createdAt: string;
+  type: BackupType;
+  sizeBytes: number;
+  status: BackupStatus;
+  storageProvider: string;
+  encrypted: boolean;
+  collectionsCount?: number;
+  errorMessage?: string;
+}
+
+export interface BackupScheduleConfig {
+  enabled: boolean;
+  cronExpression: string; // e.g. '0 2 * * *'
+  timezone: string; // 'Asia/Kolkata' (02:00 AM IST)
+  lastRunAt?: string;
+  lastStatus?: BackupStatus;
+  nextRunAt?: string;
+}
+
+export interface BackupAuditLog {
+  id: string;
+  action: 'backup_created' | 'backup_downloaded' | 'restore_initiated' | 'restore_completed' | 'restore_failed';
+  backupId: string;
+  adminId: string;
+  adminName: string;
+  timestamp: string;
+  details: string;
+}
+

@@ -34,3 +34,19 @@ To connect `admin-panel` to the shared production backend, configure `VITE_API_B
 - `GET /api/admin/notifications` — Lists Admin platform alerts.
 - `PATCH /api/admin/notifications/:id/read` & `/read-all` — Marks alerts as read.
 
+## Data Backup & Reports (MongoDB Atlas + Encrypted External Storage)
+Required backend environment variables (never exposed to frontend):
+- `MONGODB_URI` — MongoDB Atlas connection string
+- `BACKUP_STORAGE_BUCKET` — External S3 / R2 / GCS bucket separate from primary DB
+- `BACKUP_ENCRYPTION_KEY` — AES-256 encryption key for at-rest backup archives
+- `TZ=Asia/Kolkata` — Server timezone for `0 2 * * *` (02:00 AM IST) daily cron with distributed lock
+
+Endpoints:
+- `GET /api/admin/reports/export?type=...&startDate=...&endDate=...` — Returns sanitized rows for `.xlsx` export (excludes Aadhaar, OTPs, passwords, tokens, private KYC URLs).
+- `GET /api/admin/backups` — Lists backup history (`BackupRecord[]`).
+- `GET /api/admin/backups/schedule` — Returns automated 02:00 AM IST schedule status (`BackupScheduleConfig`).
+- `POST /api/admin/backups/manual` — Triggers `mongodump` archive, encrypts, uploads to external storage, returns `BackupRecord`.
+- `GET /api/admin/backups/:id/download` — Returns short-lived pre-signed URL (`{ signedUrl }`).
+- `POST /api/admin/backups/:id/restore` — Requires `{ confirmationPhrase: 'RESTORE' }`, creates pre-restore safety snapshot, restores DB, logs to audit log.
+- `GET /api/admin/backups/audit-logs` — Lists `BackupAuditLog[]`.
+

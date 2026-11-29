@@ -1,10 +1,14 @@
 import {
   AdminNotification,
+  BackupAuditLog,
+  BackupRecord,
+  BackupScheduleConfig,
   ComplaintModel,
   ComplaintStatus,
   DashboardStats,
   DriverModel,
   PaymentTransaction,
+  ReportEntityType,
   RideModel,
   UserModel,
 } from '../types/dharride';
@@ -232,6 +236,194 @@ export const adminService = {
       return;
     }
     mockStore.markAllNotificationsRead();
+  },
+
+  // --- Excel Reports Export (Sanitized, No Sensitive PII/Tokens) ---
+  async getReportRows(
+    type: ReportEntityType,
+    startDate?: string,
+    endDate?: string
+  ): Promise<Record<string, unknown>[]> {
+    if (isLiveBackendConfigured()) {
+      const params = new URLSearchParams({ type });
+      if (startDate) params.set('startDate', startDate);
+      if (endDate) params.set('endDate', endDate);
+      return apiRequest<Record<string, unknown>[]>(`/api/admin/reports/export?${params.toString()}`);
+    }
+
+    const inDateRange = (dateStr?: string) => {
+      if (!dateStr) return true;
+      const d = dateStr.slice(0, 10);
+      if (startDate && d < startDate) return false;
+      if (endDate && d > endDate) return false;
+      return true;
+    };
+
+    switch (type) {
+      case 'customers':
+        return mockStore.users
+          .filter((u) => u.role === 'customer' && inDateRange(u.createdAt))
+          .map((u) => ({
+            'Customer ID': u.id,
+            'Full Name': u.name,
+            'Mobile Number': `+91 ${u.phone}`,
+            'Preferred Language': u.language === 'mr' ? 'Marathi' : 'English',
+            'Account Status': u.isSuspended ? 'Suspended' : 'Active',
+            'Registered Date': u.createdAt,
+          }));
+
+      case 'drivers':
+        return mockStore.drivers
+          .filter((d) => inDateRange(d.createdAt))
+          .map((d) => ({
+            'Driver ID': d.id,
+            'Full Name': d.name,
+            'Mobile Number': `+91 ${d.phone}`,
+            'Vehicle Number': d.autoNumber,
+            'UPI ID': d.upiId || 'Not Provided',
+            'Verification Status': d.verificationStatus.toUpperCase(),
+            'Availability': d.availability.toUpperCase(),
+            'Rating': d.rating,
+            'Total Rides': d.totalRides,
+            'Direct Earnings (INR)': d.totalEarnings,
+            'Document Consent Signed': d.documents?.documentConsentGiven ? 'Yes' : 'No',
+            'Registered Date': d.createdAt,
+          }));
+
+      case 'rides':
+        return mockStore.rides
+          .filter((r) => inDateRange(r.createdAt))
+          .map((r) => ({
+            'Ride ID': r.id,
+            'Customer Name': r.customerName,
+            'Driver Name': r.driverName || 'Unassigned',
+            'Vehicle Number': r.autoNumber || '-',
+            'Pickup Location': r.pickup.placeName,
+            'Destination': r.destination.placeName,
+            'Passengers': r.passengerCount,
+            'Agreed Fare (INR)': r.finalFare ?? r.suggestedFare,
+            'Payment Method': r.paymentMethod === 'cash' ? 'Cash' : 'Online UPI',
+            'Payment Status': r.paymentStatus,
+            'Ride Status': r.status,
+            'Created At': r.createdAt,
+            'Completed At': r.completedAt || '-',
+            'Cancellation Reason': r.cancelReason || '-',
+          }));
+
+      case 'payments':
+        return mockStore.rides
+          .filter((r) => inDateRange(r.createdAt))
+          .map((r) => ({
+            'Payment ID': `PAY-${r.id.replace('RIDE-', '')}`,
+            'Ride ID': r.id,
+            'Customer': r.customerName,
+            'Driver': r.driverName || 'Unassigned',
+            'Method': r.paymentMethod === 'cash' ? 'Cash (Direct)' : 'Online UPI',
+            'Transaction ID': r.transactionId || '-',
+            'Fare Amount (INR)': r.finalFare ?? r.suggestedFare,
+            'Platform Fee (INR)': 0,
+            'Status': r.paymentStatus,
+            'Date': r.createdAt,
+          }));
+
+      case 'complaints':
+        return mockStore.complaints
+          .filter((c) => inDateRange(c.createdAt))
+          .map((c) => ({
+            'Ticket ID': c.id,
+            'User Name': c.userName,
+            'User Role': c.userRole,
+            'Ride ID': c.rideId || '-',
+            'Category': c.category,
+            'Description': c.description,
+            'Status': c.status,
+            'Admin Notes': c.adminNotes || '-',
+            'Created At': c.createdAt,
+          }));
+
+      case 'notifications':
+        return mockStore.notifications.map((n) => ({
+          'Notification ID': n.id,
+          'Category': n.type,
+          'Title': n.title,
+          'Message': n.message,
+          'Timestamp': n.timestamp,
+          'Read Status': n.isRead ? 'Read' : 'Unread',
+        }));
+
+      case 'settings':
+        return [
+          {
+            'Setting Key': 'commission_model',
+            'Value': '0% Platform Commission (Direct Customer-to-Driver Fare)',
+            'Scope': 'Platform Global',
+          },
+          {
+            'Setting Key': 'supported_languages',
+            'Value': 'English (en), Marathi (mr)',
+            'Scope': 'Mobile & Web',
+          },
+          {
+            'Setting Key': 'service_region',
+            'Value': 'Dharashiv (Osmanabad), Maharashtra',
+            'Scope': 'Geofence / H3',
+          },
+          {
+            'Setting Key': 'daily_backup_schedule',
+            'Value': '02:00 AM IST (0 2 * * * Asia/Kolkata)',
+            'Scope': 'Backend Cron',
+          },
+        ];
+    }
+  },
+
+  // --- Full Database Backups & Controlled Restore (Requires Live Backend) ---
+  async getBackups(): Promise<BackupRecord[]> {
+    if (!isLiveBackendConfigured()) {
+      return [];
+    }
+    return apiRequest<BackupRecord[]>('/api/admin/backups');
+  },
+
+  async getBackupSchedule(): Promise<BackupScheduleConfig | null> {
+    if (!isLiveBackendConfigured()) {
+      return null;
+    }
+    return apiRequest<BackupScheduleConfig>('/api/admin/backups/schedule');
+  },
+
+  async triggerManualBackup(): Promise<BackupRecord> {
+    if (!isLiveBackendConfigured()) {
+      throw new Error(
+        'Cannot create database backup: No live backend server or MongoDB Atlas / external storage is configured (VITE_API_BASE_URL is empty).'
+      );
+    }
+    return apiRequest<BackupRecord>('/api/admin/backups/manual', { method: 'POST' });
+  },
+
+  async getBackupDownloadUrl(backupId: string): Promise<string> {
+    if (!isLiveBackendConfigured()) {
+      throw new Error('Secure backup downloads require a live backend generating temporary signed URLs.');
+    }
+    const res = await apiRequest<{ signedUrl: string }>(`/api/admin/backups/${backupId}/download`);
+    return res.signedUrl;
+  },
+
+  async restoreBackup(backupId: string, confirmationPhrase: string): Promise<{ safetyBackupId: string }> {
+    if (!isLiveBackendConfigured()) {
+      throw new Error('Database restore cannot run without a live backend server.');
+    }
+    return apiRequest<{ safetyBackupId: string }>(`/api/admin/backups/${backupId}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ confirmationPhrase }),
+    });
+  },
+
+  async getBackupAuditLogs(): Promise<BackupAuditLog[]> {
+    if (!isLiveBackendConfigured()) {
+      return [];
+    }
+    return apiRequest<BackupAuditLog[]>('/api/admin/backups/audit-logs');
   },
 };
 
