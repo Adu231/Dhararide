@@ -7,7 +7,6 @@ import {
   ComplaintStatus,
   DashboardStats,
   DriverModel,
-  PaymentTransaction,
   ReportEntityType,
   RideModel,
   UserModel,
@@ -175,26 +174,6 @@ export const adminService = {
       return apiRequest<RideModel[]>('/api/admin/rides');
     }
     return [...mockStore.rides];
-  },
-
-  async getPayments(): Promise<PaymentTransaction[]> {
-    if (isLiveBackendConfigured()) {
-      return apiRequest<PaymentTransaction[]>('/api/admin/payments');
-    }
-    return mockStore.rides.map((r) => ({
-      id: `PAY-${r.id.replace('RIDE-', '')}`,
-      rideId: r.id,
-      customerId: r.customerId,
-      customerName: r.customerName,
-      driverId: r.driverId,
-      driverName: r.driverName,
-      amount: r.finalFare ?? r.suggestedFare,
-      platformFee: 0, // Zero-platform-commission model
-      paymentMethod: r.paymentMethod,
-      paymentStatus: r.paymentStatus,
-      transactionId: r.transactionId,
-      createdAt: r.createdAt,
-    }));
   },
 
   async getComplaints(): Promise<ComplaintModel[]> {

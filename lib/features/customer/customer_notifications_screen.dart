@@ -540,7 +540,7 @@ class _CustomerNotificationsScreenState
                 child: Image.asset(
                   BrandConfig.appLogoAsset,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Icon(
+                  errorBuilder: (_, _, _) => const Icon(
                     Icons.notifications_active_rounded,
                     size: 16,
                     color: BrandConfig.textPrimaryBlack,

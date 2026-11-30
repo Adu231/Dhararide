@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../data/models/user_model.dart';
@@ -20,7 +19,8 @@ class AuthSessionService {
 
   bool get _isBindingReady {
     try {
-      return WidgetsBinding.instance != null;
+      WidgetsBinding.instance;
+      return true;
     } catch (_) {
       return false;
     }

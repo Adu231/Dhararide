@@ -272,7 +272,7 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
                     itemCount: displayedRides.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final ride = displayedRides[index];
                       final isLive = ride.status != RideStatus.rideCompleted &&

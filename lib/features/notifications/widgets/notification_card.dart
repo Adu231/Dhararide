@@ -118,7 +118,7 @@ class NotificationCard extends StatelessWidget {
           child: Image.asset(
             BrandConfig.appLogoAsset,
             fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => const Icon(
+            errorBuilder: (_, _, _) => const Icon(
               Icons.electric_rickshaw,
               size: 20,
               color: BrandConfig.textPrimaryBlack,

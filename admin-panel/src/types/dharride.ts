@@ -144,21 +144,6 @@ export interface AdminNotification {
   targetRoute?: string;
 }
 
-export interface PaymentTransaction {
-  id: string;
-  rideId: string;
-  customerId: string;
-  customerName: string;
-  driverId?: string;
-  driverName?: string;
-  amount: number;
-  platformFee: number; // Always 0 (Zero-commission model)
-  paymentMethod: PaymentMethod;
-  paymentStatus: PaymentStatus;
-  transactionId?: string;
-  createdAt: string;
-}
-
 export interface DashboardStats {
   totalCustomers: number;
   totalDrivers: number;

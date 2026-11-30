@@ -326,9 +326,6 @@ class CancelledRickshawGraphic extends StatelessWidget {
 
 class _CancelledRickshawPainter extends CustomPainter {
   @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
