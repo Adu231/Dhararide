@@ -336,7 +336,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     // Driver Registration Flow
     // Vehicle Number Validation
     if (autoNumber.isEmpty || autoNumber.length < 6) {
-      _showErrorSnackBar('Please enter a complete vehicle registration number (e.g. MH-25-AB-1234)');
+      _showErrorSnackBar('Please enter a complete vehicle registration number');
       return;
     }
 

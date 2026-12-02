@@ -68,8 +68,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         SnackBar(
           content: Text(
             strings.isMr
-                ? '+91 $phone वर ४-अंकी OTP पाठवला आहे (चाचणी कोड: 1234)'
-                : '4-digit OTP sent to +91 $phone (Test code: 1234)',
+                ? '+91 $phone वर ४-अंकी OTP पाठवला आहे'
+                : '4-digit OTP sent to +91 $phone',
           ),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 3),
@@ -259,7 +259,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                       ),
                     ),
-                    hintText: isMr ? '९८२२०१२३४५' : '9822012345',
+                    hintText: isMr ? '१०-अंकी मोबाईल नंबर' : '10-digit mobile number',
                     hintStyle: TextStyle(
                       fontSize: 14,
                       color: AppColors.textMuted.withOpacity(0.6),

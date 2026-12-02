@@ -75,7 +75,7 @@ export const LoginPage: React.FC = () => {
                 type="text"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="9999900000 or admin@dharride.in"
+                placeholder="Enter admin mobile or email"
                 className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-gray-200 focus:outline-none focus:border-[#111111]"
               />
             </div>

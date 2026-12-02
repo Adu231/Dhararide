@@ -172,7 +172,7 @@ export const DriversPage: React.FC = () => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by driver name, mobile number, or vehicle number (e.g. MH-25-AZ-4589)..."
+            placeholder="Search by driver name, mobile, or vehicle number..."
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-200 focus:outline-none focus:border-[#111111]"
           />
         </div>
@@ -395,7 +395,7 @@ export const DriversPage: React.FC = () => {
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Driving licence photo is blurry; please re-upload clear front and back images."
+              placeholder="Enter reason for rejection..."
               className="w-full mt-3 p-3 text-xs rounded-xl border border-gray-200 focus:outline-none focus:border-[#111111]"
             />
             <div className="flex justify-end gap-2 mt-4">
