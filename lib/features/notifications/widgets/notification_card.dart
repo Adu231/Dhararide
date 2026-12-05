@@ -66,11 +66,13 @@ class NotificationCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: notification.isRead
-                    ? const Color(0xFFE5E7EB)
+                    ? (Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.darkBorder
+                        : const Color(0xFFE5E7EB))
                     : BrandConfig.accentYellow.withOpacity(0.85),
                 width: notification.isRead ? 1.0 : 1.5,
               ),
@@ -102,6 +104,19 @@ class NotificationCard extends StatelessWidget {
     );
   }
 
+  Color _primaryText(BuildContext context) =>
+      Theme.of(context).colorScheme.onSurface;
+
+  Color _secondaryText(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.darkTextSecondary
+          : const Color(0xFF555555);
+
+  Color _subCardBg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.darkSurfaceElevated
+          : const Color(0xFFF5F6F8);
+
   /// Top Card Header with DharRide app branding and icons matching reference image
   Widget _buildCardHeader(BuildContext context) {
     return Row(
@@ -115,13 +130,15 @@ class NotificationCard extends StatelessWidget {
             shape: BoxShape.circle,
           ),
           padding: const EdgeInsets.all(5),
-          child: Image.asset(
-            BrandConfig.appLogoAsset,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Icon(
-              Icons.electric_rickshaw,
-              size: 20,
-              color: BrandConfig.textPrimaryBlack,
+          child: ClipOval(
+            child: Image.asset(
+              BrandConfig.appLogoAsset,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const Icon(
+                Icons.electric_rickshaw,
+                size: 20,
+                color: BrandConfig.textPrimaryBlack,
+              ),
             ),
           ),
         ),
@@ -135,10 +152,10 @@ class NotificationCard extends StatelessWidget {
                   '${BrandConfig.appName} • ${notification.timestamp == 'Just now' ? (isMr ? 'आता' : 'Now') : notification.timestamp}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF1E1E1E),
+                    color: _primaryText(context),
                   ),
                 ),
               ),
@@ -161,10 +178,10 @@ class NotificationCard extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.notifications_none_rounded,
               size: 17,
-              color: Color(0xFF222222),
+              color: _secondaryText(context),
             ),
             const SizedBox(width: 4),
             PopupMenuButton<String>(
@@ -277,18 +294,18 @@ class NotificationCard extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w800,
-            color: BrandConfig.textPrimaryBlack,
+            color: _primaryText(context),
           ),
         ),
         const SizedBox(height: 3),
         Text(
           subtitle,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
-            color: Color(0xFF555555),
+            color: _secondaryText(context),
           ),
         ),
         const SizedBox(height: 10),
@@ -297,7 +314,7 @@ class NotificationCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFFF5F6F8),
+            color: _subCardBg(context),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -309,17 +326,17 @@ class NotificationCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.person, size: 16, color: Color(0xFF1E1E1E)),
+                        Icon(Icons.person, size: 16, color: _primaryText(context)),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
                             driverName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF111111),
+                              color: _primaryText(context),
                             ),
                           ),
                         ),
@@ -328,17 +345,17 @@ class NotificationCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Icon(Icons.directions_car, size: 16, color: Color(0xFF333333)),
+                        Icon(Icons.directions_car, size: 16, color: _secondaryText(context)),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
                             autoNumber,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF333333),
+                              color: _secondaryText(context),
                             ),
                           ),
                         ),
@@ -421,18 +438,18 @@ class NotificationCard extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w800,
-            color: BrandConfig.textPrimaryBlack,
+            color: _primaryText(context),
           ),
         ),
         const SizedBox(height: 3),
         Text(
           subtitle,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
-            color: Color(0xFF555555),
+            color: _secondaryText(context),
           ),
         ),
         const SizedBox(height: 10),
@@ -649,18 +666,18 @@ class NotificationCard extends StatelessWidget {
       children: [
         Text(
           isMr ? 'प्रवास पूर्ण झाला 🎉' : 'Ride Completed 🎉',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w800,
-            color: BrandConfig.textPrimaryBlack,
+            color: _primaryText(context),
           ),
         ),
         const SizedBox(height: 3),
         Text(
           isMr ? 'प्रवास यशस्वीरीत्या पूर्ण झाला!' : 'Trip completed successfully!',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
-            color: Color(0xFF555555),
+            color: _secondaryText(context),
           ),
         ),
         const SizedBox(height: 10),
@@ -669,7 +686,7 @@ class NotificationCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFFF5F6F8),
+            color: _subCardBg(context),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -1083,41 +1100,51 @@ class NotificationCard extends StatelessWidget {
     required VoidCallback onTap,
     EdgeInsetsGeometry? padding,
   }) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: BrandConfig.textPrimaryBlack,
-          elevation: 0,
-          side: const BorderSide(color: Color(0xFFD1D5DB), width: 1.2),
-          padding: padding ?? const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 15, color: BrandConfig.textPrimaryBlack),
-              const SizedBox(width: 6),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: BrandConfig.textPrimaryBlack,
-                ),
+    return Builder(
+      builder: (context) {
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+        final onSurface = _primaryText(context);
+        return SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: theme.colorScheme.surface,
+              foregroundColor: onSurface,
+              elevation: 0,
+              side: BorderSide(
+                color: isDark ? AppColors.darkBorder : const Color(0xFFD1D5DB),
+                width: 1.2,
               ),
+              padding: padding ?? const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             ),
-          ],
-        ),
-      ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 15, color: onSurface),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

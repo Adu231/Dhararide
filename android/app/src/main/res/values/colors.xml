@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="dharride_notification_accent">#FFC107</color>
+
+    <!-- Notification Light Mode Tokens -->
+    <color name="notif_text_primary">#111111</color>
+    <color name="notif_text_secondary">#4B5563</color>
+    <color name="notif_card_bg">#F8F9FA</color>
+    <color name="notif_card_stroke">#E5E7EB</color>
+    <color name="notif_btn_secondary_bg">#FFFFFF</color>
+    <color name="notif_btn_secondary_text">#111111</color>
+    <color name="notif_fare_pill_bg">#111111</color>
+    <color name="notif_fare_pill_text">#FFC107</color>
 </resources>

@@ -25,10 +25,12 @@ class ResponsiveContainer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktopWeb = screenWidth > 600;
+    final theme = Theme.of(context);
+    final resolvedBg = backgroundColor ?? theme.scaffoldBackgroundColor;
 
     if (!isDesktopWeb) {
       return Scaffold(
-        backgroundColor: backgroundColor ?? AppColors.background,
+        backgroundColor: resolvedBg,
         appBar: appBar,
         body: child,
         bottomNavigationBar: bottomNavigationBar,
@@ -37,13 +39,15 @@ class ResponsiveContainer extends ConsumerWidget {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F3F5),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? const Color(0xFF0A0A0A)
+          : const Color(0xFFF1F3F5),
       body: Center(
         child: Container(
           width: 440,
           height: 880,
           decoration: BoxDecoration(
-            color: backgroundColor ?? AppColors.background,
+            color: resolvedBg,
             borderRadius: BorderRadius.circular(28),
             boxShadow: [
               BoxShadow(
@@ -52,7 +56,12 @@ class ResponsiveContainer extends ConsumerWidget {
                 offset: const Offset(0, 8),
               ),
             ],
-            border: Border.all(color: const Color(0xFFDEE2E6), width: 2),
+            border: Border.all(
+              color: theme.brightness == Brightness.dark
+                  ? AppColors.darkBorder
+                  : const Color(0xFFDEE2E6),
+              width: 2,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -60,7 +69,7 @@ class ResponsiveContainer extends ConsumerWidget {
               _buildDesktopTopHeader(context, ref),
               Expanded(
                 child: Scaffold(
-                  backgroundColor: backgroundColor ?? AppColors.background,
+                  backgroundColor: resolvedBg,
                   appBar: appBar,
                   body: child,
                   bottomNavigationBar: bottomNavigationBar,

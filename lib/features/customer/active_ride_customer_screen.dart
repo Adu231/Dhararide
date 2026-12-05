@@ -6,13 +6,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/brand/brand_config.dart';
 import '../../core/services/customer_driver_location_service.dart';
+import '../../core/services/local_notification_service.dart';
 import '../../core/services/routing_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/dharashiv_map_widget.dart';
 import '../../core/widgets/responsive_container.dart';
+import '../../core/widgets/ride_accepted_overlay.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models/enums.dart';
+import '../../data/models/notification_model.dart';
 import '../../data/models/ride_model.dart';
 import '../../data/repositories/driver_repository.dart';
 import '../../data/repositories/ride_repository.dart';
@@ -28,6 +31,49 @@ class ActiveRideCustomerScreen extends ConsumerStatefulWidget {
 class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScreen> {
   final RoutingService _routingService = const RoutingService();
   bool _isOpeningMaps = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ride = ref.read(rideRepositoryProvider).activeRide;
+      if (ride != null &&
+          ride.status == RideStatus.driverAccepted &&
+          LocalNotificationService().markRideAcceptedOverlayShown(ride.id)) {
+        final drivers = ref.read(driverRepositoryProvider);
+        final driver = drivers
+            .where((d) => d.id == ride.driverId)
+            .firstOrNull;
+        final isMr = ref.read(stringsProvider).isMr;
+        final notif = NotificationModel(
+          id: 'notif_acc_${ride.id}',
+          type: NotificationType.rideAccepted,
+          titleEn: 'Ride Accepted!',
+          titleMr: 'राइड स्वीकारली!',
+          bodyEn: '${driver?.name ?? 'Driver'} accepted your ride.',
+          bodyMr: '${driver?.name ?? 'चालकाने'} तुमची राइड स्वीकारली.',
+          rideId: ride.id,
+          driverName: driver?.name,
+          driverPhone: driver?.phone,
+          autoNumber: driver?.autoNumber,
+          pickupAddress: ride.pickup.placeName,
+          destinationAddress: ride.destination.placeName,
+          fare: ride.finalFare ?? ride.suggestedFare,
+          statusBadgeEn: 'Accepted',
+          statusBadgeMr: 'स्वीकारले',
+        );
+        RideAcceptedOverlay.show(
+          context,
+          notification: notif,
+          isMr: isMr,
+          onCallDriver: driver?.phone != null
+              ? () => _makePhoneCall(driver!.phone)
+              : null,
+        );
+      }
+    });
+  }
 
   Future<void> _makePhoneCall(String phone) async {
     final uri = Uri.parse('tel:$phone');

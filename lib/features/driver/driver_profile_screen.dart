@@ -43,9 +43,9 @@ class DriverProfileScreen extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.03),
@@ -84,12 +84,19 @@ class DriverProfileScreen extends ConsumerWidget {
                           children: [
                             Text(
                               driver.name,
-                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: context.textPrimaryAdaptive,
+                              ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               driver.phone,
-                              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: context.textSecondaryAdaptive,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Row(
@@ -214,9 +221,9 @@ class DriverProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,7 +234,11 @@ class DriverProfileScreen extends ConsumerWidget {
                       const SizedBox(width: 8),
                       Text(
                         isMr ? 'ऑटो रिक्षा तपशील' : 'Auto-Rickshaw Details',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: context.textPrimaryAdaptive,
+                        ),
                       ),
                     ],
                   ),
@@ -264,9 +275,9 @@ class DriverProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,9 +330,9 @@ class DriverProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -367,35 +378,51 @@ class DriverProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isMr ? 'चालक साहाय्य आणि सेटिंग्ज' : 'Driver Support & Settings',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.notifications_outlined, size: 20),
-                    title: Text(isMr ? 'सूचना सेटिंग्ज' : 'Notification Settings', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: () => context.push('/notifications/settings'),
-                  ),
-                  const Divider(height: 12),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.headset_mic_outlined, size: 20, color: BrandConfig.textPrimaryBlack),
-                    title: Text(isMr ? 'धाराशिव ऑटो युनियन हेल्पलाइन' : 'Dharashiv Auto Driver Helpline', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text(BrandConfig.supportPhone, style: TextStyle(fontSize: 11)),
-                  ),
-                ],
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isMr ? 'चालक साहाय्य आणि सेटिंग्ज' : 'Driver Support & Settings',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: context.textPrimaryAdaptive,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.notifications_outlined, size: 20, color: context.textPrimaryAdaptive),
+                      title: Text(
+                        isMr ? 'सूचना सेटिंग्ज' : 'Notification Settings',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
+                      ),
+                      trailing: Icon(Icons.chevron_right, size: 20, color: context.textMutedAdaptive),
+                      onTap: () => context.push('/notifications/settings'),
+                    ),
+                    const Divider(height: 12),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.headset_mic_outlined, size: 20, color: context.textPrimaryAdaptive),
+                      title: Text(
+                        isMr ? 'धाराशिव ऑटो युनियन हेल्पलाइन' : 'Dharashiv Auto Driver Helpline',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
+                      ),
+                      subtitle: Text(
+                        BrandConfig.supportPhone,
+                        style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -434,14 +461,16 @@ class DriverProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildDetailRow(String label, String value, {required IconData icon}) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.textSecondary),
-        const SizedBox(width: 8),
-        Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-        const Spacer(),
-        Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-      ],
+    return Builder(
+      builder: (context) => Row(
+        children: [
+          Icon(icon, size: 16, color: context.textSecondaryAdaptive),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(fontSize: 12.5, color: context.textSecondaryAdaptive)),
+          const Spacer(),
+          Text(value, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: context.textPrimaryAdaptive)),
+        ],
+      ),
     );
   }
 
@@ -451,31 +480,39 @@ class DriverProfileScreen extends ConsumerWidget {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellowLight : AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
-                fontSize: 13.5,
-                color: BrandConfig.textPrimaryBlack,
-              ),
+    return Builder(
+      builder: (context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          decoration: BoxDecoration(
+            color: isSelected ? BrandConfig.accentYellowLight : context.elevatedAdaptive,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
+              width: isSelected ? 1.5 : 1,
             ),
-            Text(subtitle, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
-          ],
+          ),
+          child: Column(
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
+                  fontSize: 13.5,
+                  color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: isSelected ? BrandConfig.textSecondary : context.textSecondaryAdaptive,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

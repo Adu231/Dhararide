@@ -87,15 +87,16 @@ class SecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onSurface = context.textPrimaryAdaptive;
     return SizedBox(
       width: double.infinity,
       height: 48,
       child: OutlinedButton(
         onPressed: onClick,
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
+          foregroundColor: onSurface,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          side: BorderSide(color: borderColor ?? AppColors.border, width: 1.2),
+          side: BorderSide(color: borderColor ?? context.borderAdaptive, width: 1.2),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -105,7 +106,7 @@ class SecondaryButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 18, color: AppColors.textPrimary),
+              Icon(icon, size: 18, color: onSurface),
               const SizedBox(width: 8),
             ],
             Flexible(
@@ -113,10 +114,10 @@ class SecondaryButton extends StatelessWidget {
                 text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+                  color: onSurface,
                 ),
               ),
             ),

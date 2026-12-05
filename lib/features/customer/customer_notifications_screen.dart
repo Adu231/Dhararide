@@ -256,10 +256,10 @@ class _CustomerNotificationsScreenState
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
         border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 1),
+          bottom: BorderSide(color: context.borderAdaptive, width: 1),
         ),
       ),
       child: SingleChildScrollView(
@@ -302,42 +302,43 @@ class _CustomerNotificationsScreenState
     required bool hasUnread,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellow : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
-            width: isSelected ? 1.5 : 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: BrandConfig.accentYellow.withOpacity(0.35),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textSecondary,
-              ),
+    return Builder(
+      builder: (context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: isSelected ? BrandConfig.accentYellow : context.surfaceAdaptive,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
+              width: isSelected ? 1.5 : 1,
             ),
-            const SizedBox(width: 6),
-            Container(
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: BrandConfig.accentYellow.withOpacity(0.35),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: isSelected ? BrandConfig.textPrimaryBlack : context.textSecondaryAdaptive,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
               decoration: BoxDecoration(
                 color: isSelected
@@ -367,6 +368,7 @@ class _CustomerNotificationsScreenState
             ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -468,7 +470,7 @@ class _CustomerNotificationsScreenState
                 ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: BrandConfig.textPrimaryBlack,
+                    foregroundColor: context.textPrimaryAdaptive,
                     side: const BorderSide(color: BrandConfig.accentYellowDark, width: 1.2),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -512,7 +514,7 @@ class _CustomerNotificationsScreenState
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: BrandConfig.accentYellowDark.withOpacity(0.55), width: 1.4),
         boxShadow: [
@@ -537,13 +539,15 @@ class _CustomerNotificationsScreenState
                   shape: BoxShape.circle,
                 ),
                 padding: const EdgeInsets.all(4),
-                child: Image.asset(
-                  BrandConfig.appLogoAsset,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.notifications_active_rounded,
-                    size: 16,
-                    color: BrandConfig.textPrimaryBlack,
+                child: ClipOval(
+                  child: Image.asset(
+                    BrandConfig.appLogoAsset,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const Icon(
+                      Icons.notifications_active_rounded,
+                      size: 16,
+                      color: BrandConfig.textPrimaryBlack,
+                    ),
                   ),
                 ),
               ),
@@ -554,10 +558,10 @@ class _CustomerNotificationsScreenState
                   children: [
                     Text(
                       strings.testNotificationPreview,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w900,
-                        color: BrandConfig.textPrimaryBlack,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -565,7 +569,12 @@ class _CustomerNotificationsScreenState
                       isMr
                           ? 'DharRide संदर्भ सूचना डिझाइन्स (सर्व ७ प्रकार)'
                           : 'DharRide Reference Designs (All 7 Types)',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -574,7 +583,7 @@ class _CustomerNotificationsScreenState
                 icon: Icon(
                   _showReferencePreview ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                   size: 20,
-                  color: BrandConfig.textPrimaryBlack,
+                  color: context.textPrimaryAdaptive,
                 ),
                 tooltip: isMr ? 'पूर्वावलोकन दाखवा/लपवा' : 'Toggle Live Preview',
                 padding: EdgeInsets.zero,
@@ -589,7 +598,7 @@ class _CustomerNotificationsScreenState
               IconButton(
                 icon: const Icon(Icons.settings_outlined, size: 20),
                 tooltip: strings.openAppSettings,
-                color: BrandConfig.textPrimaryBlack,
+                color: context.textPrimaryAdaptive,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 onPressed: () => ref.read(localNotificationServiceProvider).openNotificationSettings(),
@@ -606,7 +615,7 @@ class _CustomerNotificationsScreenState
               children: [
                 Text(
                   isMr ? 'भूमिका (Role): ' : 'Role: ',
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: context.textSecondaryAdaptive),
                 ),
                 const SizedBox(width: 4),
                 _buildRoleChip(UserRole.customer, isMr ? 'ग्राहक' : 'Customer', Icons.person_outline),
@@ -657,7 +666,7 @@ class _CustomerNotificationsScreenState
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
-                              color: BrandConfig.textPrimaryBlack,
+                              color: context.textPrimaryAdaptive,
                             ),
                           ),
                         ],
@@ -674,9 +683,9 @@ class _CustomerNotificationsScreenState
             const SizedBox(height: 12),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFFF9FAFB),
+                color: context.elevatedAdaptive,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
+                border: Border.all(color: context.borderAdaptive),
               ),
               padding: const EdgeInsets.all(8),
               child: NotificationCard(
@@ -731,7 +740,7 @@ class _CustomerNotificationsScreenState
                 flex: 2,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: BrandConfig.textPrimaryBlack,
+                    foregroundColor: context.textPrimaryAdaptive,
                     side: const BorderSide(color: BrandConfig.accentYellowDark, width: 1.2),
                     padding: const EdgeInsets.symmetric(vertical: 11),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -752,37 +761,43 @@ class _CustomerNotificationsScreenState
 
   Widget _buildRoleChip(UserRole role, String label, IconData icon) {
     final isSelected = _previewRole == role;
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _previewRole = role;
-        });
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellow : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
-            width: isSelected ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: BrandConfig.textPrimaryBlack),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: BrandConfig.textPrimaryBlack,
-              ),
+    return Builder(
+      builder: (context) => InkWell(
+        onTap: () {
+          setState(() {
+            _previewRole = role;
+          });
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: isSelected ? BrandConfig.accentYellow : context.elevatedAdaptive,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
+              width: isSelected ? 1.4 : 1,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1169,6 +1184,7 @@ class _CustomerNotificationsScreenState
     if (!context.mounted) return;
 
     if (!isEnabled) {
+      // Only show settings dialog if permission is genuinely denied after explicit request
       _showPermissionDeniedDialog(context, ref);
       return;
     }
@@ -1198,9 +1214,7 @@ class _CustomerNotificationsScreenState
       final targetTitle = model != null ? model.getTitle(isMr) : _getTypeLabel(type, isMr);
       final roleStr = targetRole == UserRole.driver
           ? (isMr ? 'चालक' : 'Driver')
-          : targetRole == UserRole.admin
-              ? (isMr ? 'ॲडमिन' : 'Admin')
-              : (isMr ? 'ग्राहक' : 'Customer');
+          : (isMr ? 'ग्राहक' : 'Customer');
 
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1225,7 +1239,18 @@ class _CustomerNotificationsScreenState
         ),
       );
     } else {
-      _showPermissionDeniedDialog(context, ref);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isMr
+                ? 'सूचना पाठवताना तांत्रिक अडचण आली. कृपया पुन्हा प्रयत्न करा.'
+                : 'Unable to dispatch notification. Please try again.',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -1300,6 +1325,7 @@ class _CustomerNotificationsScreenState
     if (!context.mounted) return;
 
     if (!isEnabled) {
+      // Only show settings dialog if permission is genuinely denied after explicit request
       _showPermissionDeniedDialog(context, ref);
       return;
     }
@@ -1352,7 +1378,18 @@ class _CustomerNotificationsScreenState
         ),
       );
     } else {
-      _showPermissionDeniedDialog(context, ref);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isMr
+                ? 'सूचना पाठवताना तांत्रिक अडचण आली. कृपया पुन्हा प्रयत्न करा.'
+                : 'Unable to dispatch notifications. Please try again.',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 

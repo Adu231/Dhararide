@@ -1,6 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -32,22 +34,39 @@ class LocalNotificationService {
 
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
+  static const MethodChannel _nativeCustomChannel =
+      MethodChannel('com.dharride/custom_notifications');
 
   bool _isInitialized = false;
+  bool _permissionRequestedOnce = false;
+  bool _permissionGrantedInSession = false;
   ProviderContainer? _container;
   NotificationResponse? _pendingLaunchResponse;
   String? _pendingRoute;
 
-  // Channels
-  static const String rideChannelId = 'dharride_rides';
+  // Channels (migrated to silent v4/v2 channels — all custom sounds removed)
+  static const String rideChannelId = 'dharride_rides_silent_v4';
   static const String rideChannelName = 'Ride Updates';
   static const String rideChannelDesc =
       'Real-time notifications for auto bookings, driver arrival, trip progress, and completion';
 
-  static const String alertsChannelId = 'dharride_alerts';
+  static const String alertsChannelId = 'dharride_alerts_silent_v4';
   static const String alertsChannelName = 'Service Announcements & Alerts';
   static const String alertsChannelDesc =
       'Platform announcements and community notices for Dharashiv auto network';
+
+  static const String rideAcceptedChannelId = 'dharride_ride_accepted_silent_v2';
+  static const String rideAcceptedChannelName = 'Ride Accepted Alerts';
+  static const String rideAcceptedChannelDesc =
+      'Notifications when a driver accepts your ride';
+
+  final Set<String> _shownRideAcceptedOverlays = <String>{};
+
+  /// Returns `true` the first time the Rider-side Ride Accepted overlay is
+  /// shown for [rideId] in this session, preventing duplicates on rebuilds.
+  bool markRideAcceptedOverlayShown(String rideId) {
+    return _shownRideAcceptedOverlays.add(rideId);
+  }
 
   // Action IDs
   static const String actionAcceptRide = 'accept_ride';
@@ -79,7 +98,7 @@ class LocalNotificationService {
 
     try {
       const AndroidInitializationSettings androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+          AndroidInitializationSettings('ic_stat_dharride');
 
       const DarwinInitializationSettings darwinSettings =
           DarwinInitializationSettings(
@@ -116,13 +135,26 @@ class LocalNotificationService {
               AndroidFlutterLocalNotificationsPlugin>();
 
       if (androidPlatform != null) {
+        // Remove legacy sound-enabled channels so Android Settings shows only silent channels
+        for (final legacy in const [
+          'dharride_rides',
+          'dharride_alerts',
+          'dharride_rides_v2',
+          'dharride_alerts_v2',
+          'dharride_rides_v3',
+          'dharride_alerts_v3',
+          'dharride_ride_accepted_v1',
+        ]) {
+          await androidPlatform.deleteNotificationChannel(channelId: legacy);
+        }
+
         const AndroidNotificationChannel rideChannel = AndroidNotificationChannel(
           rideChannelId,
           rideChannelName,
           description: rideChannelDesc,
           importance: Importance.max,
           enableVibration: true,
-          playSound: true,
+          playSound: false,
           showBadge: true,
         );
 
@@ -132,13 +164,43 @@ class LocalNotificationService {
           description: alertsChannelDesc,
           importance: Importance.defaultImportance,
           enableVibration: true,
-          playSound: true,
+          playSound: false,
+          showBadge: true,
+        );
+
+        const AndroidNotificationChannel rideAcceptedChannel =
+            AndroidNotificationChannel(
+          rideAcceptedChannelId,
+          rideAcceptedChannelName,
+          description: rideAcceptedChannelDesc,
+          importance: Importance.max,
+          enableVibration: true,
+          playSound: false,
           showBadge: true,
         );
 
         await androidPlatform.createNotificationChannel(rideChannel);
         await androidPlatform.createNotificationChannel(alertChannel);
+        await androidPlatform.createNotificationChannel(rideAcceptedChannel);
       }
+
+      // Listen for action/body taps from native RemoteViews notifications
+      _nativeCustomChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onNotificationAction') {
+          final args = Map<String, dynamic>.from(call.arguments as Map? ?? {});
+          final actionId = args['actionId'] as String?;
+          final payload = args['payload'] as String?;
+          await handleNotificationResponse(
+            NotificationResponse(
+              notificationResponseType: actionId != null && actionId.isNotEmpty
+                  ? NotificationResponseType.selectedNotificationAction
+                  : NotificationResponseType.selectedNotification,
+              actionId: actionId,
+              payload: payload,
+            ),
+          );
+        }
+      });
 
       _isInitialized = true;
     } catch (e) {
@@ -154,6 +216,20 @@ class LocalNotificationService {
       if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
         if (launchDetails.notificationResponse != null) {
           _pendingLaunchResponse = launchDetails.notificationResponse;
+        }
+      }
+      if (!kIsWeb && Platform.isAndroid) {
+        final nativeLaunch = await _nativeCustomChannel
+            .invokeMapMethod<String, dynamic>('getInitialNotificationAction');
+        if (nativeLaunch != null && nativeLaunch['payload'] != null) {
+          final actionId = nativeLaunch['actionId'] as String?;
+          _pendingLaunchResponse = NotificationResponse(
+            notificationResponseType: actionId != null && actionId.isNotEmpty
+                ? NotificationResponseType.selectedNotificationAction
+                : NotificationResponseType.selectedNotification,
+            actionId: actionId,
+            payload: nativeLaunch['payload'] as String?,
+          );
         }
       }
     } catch (e) {
@@ -176,6 +252,7 @@ class LocalNotificationService {
 
   /// Checks if notification permissions are granted on the device.
   Future<bool> areNotificationsEnabled() async {
+    if (_permissionGrantedInSession) return true;
     await initialize();
     try {
       final androidPlatform = _notificationsPlugin
@@ -184,6 +261,9 @@ class LocalNotificationService {
 
       if (androidPlatform != null) {
         final bool? enabled = await androidPlatform.areNotificationsEnabled();
+        if (enabled == true) {
+          _permissionGrantedInSession = true;
+        }
         return enabled ?? true;
       }
       return true;
@@ -194,6 +274,7 @@ class LocalNotificationService {
 
   /// Requests the POST_NOTIFICATIONS permission on Android 13+ (API 33+).
   Future<bool> requestPermission() async {
+    if (_permissionGrantedInSession) return true;
     await initialize();
     try {
       final androidPlatform = _notificationsPlugin
@@ -201,9 +282,22 @@ class LocalNotificationService {
               AndroidFlutterLocalNotificationsPlugin>();
 
       if (androidPlatform != null) {
+        // First check if already enabled by OS
+        final bool? alreadyEnabled = await androidPlatform.areNotificationsEnabled();
+        if (alreadyEnabled == true) {
+          _permissionGrantedInSession = true;
+          return true;
+        }
+        if (_permissionRequestedOnce) {
+          return alreadyEnabled ?? false;
+        }
+        _permissionRequestedOnce = true;
         final bool? granted =
             await androidPlatform.requestNotificationsPermission();
-        return granted ?? false;
+        if (granted == true) {
+          _permissionGrantedInSession = true;
+        }
+        return granted ?? (await androidPlatform.areNotificationsEnabled() ?? false);
       }
       return true;
     } catch (e) {
@@ -246,15 +340,6 @@ class LocalNotificationService {
         _getStableNotificationId(notification.type, notification.id);
     final Color color = _getNotificationColor(notification.type);
     final String tag = _getNotificationTag(notification.type, isMr);
-    final String channelId = notification.category == NotificationCategory.alerts
-        ? alertsChannelId
-        : rideChannelId;
-    final String channelName = notification.category == NotificationCategory.alerts
-        ? alertsChannelName
-        : rideChannelName;
-    final String channelDesc = notification.category == NotificationCategory.alerts
-        ? alertsChannelDesc
-        : rideChannelDesc;
 
     // Determine target role for action buttons and content
     final UserRole role = userRole ??
@@ -262,6 +347,26 @@ class LocalNotificationService {
         (notification.type == NotificationType.newRideRequest
             ? UserRole.driver
             : UserRole.customer);
+
+    final bool isCustomerRideAccepted =
+        notification.type == NotificationType.rideAccepted &&
+            role == UserRole.customer;
+
+    final String channelId = isCustomerRideAccepted
+        ? rideAcceptedChannelId
+        : (notification.category == NotificationCategory.alerts
+            ? alertsChannelId
+            : rideChannelId);
+    final String channelName = isCustomerRideAccepted
+        ? rideAcceptedChannelName
+        : (notification.category == NotificationCategory.alerts
+            ? alertsChannelName
+            : rideChannelName);
+    final String channelDesc = isCustomerRideAccepted
+        ? rideAcceptedChannelDesc
+        : (notification.category == NotificationCategory.alerts
+            ? alertsChannelDesc
+            : rideChannelDesc);
 
     // Build role-appropriate title, body, and BigTextStyle content
     final content = _buildRoleNotificationContent(
@@ -288,18 +393,20 @@ class LocalNotificationService {
       channelDescription: channelDesc,
       importance: Importance.max,
       priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
-      largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+      icon: 'ic_stat_dharride',
+      largeIcon: const DrawableResourceAndroidBitmap('ic_dharride_logo'),
       color: color,
-      playSound: playSound,
+      groupKey: 'com.dharride.notifications.${notification.category.name}',
+      playSound: false,
+      silent: true,
       enableVibration: enableVibration,
       actions: actions.isNotEmpty ? actions : null,
       styleInformation: BigTextStyleInformation(
-        bigText,
-        contentTitle: title,
+        bigText.replaceAll('\n', '<br>'),
+        contentTitle: '<b>$title</b>',
         summaryText: tag,
-        htmlFormatContent: false,
-        htmlFormatContentTitle: false,
+        htmlFormatContent: true,
+        htmlFormatContentTitle: true,
       ),
       ticker: title,
     );
@@ -319,6 +426,47 @@ class LocalNotificationService {
       'pickup': notification.pickupAddress ?? 'Dharashiv Central Bus Stand',
       'destination': notification.destinationAddress ?? 'Government Civil Hospital',
     };
+    final String encodedPayload = jsonEncode(payloadMap);
+
+    // Try Native Android RemoteViews + DecoratedCustomViewStyle first
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final structured = _buildStructuredCustomFields(
+          type: notification.type,
+          role: role,
+          isMr: isMr,
+          notification: notification,
+        );
+        final bool? shown = await _nativeCustomChannel.invokeMethod<bool>(
+          'showBrandedNotification',
+          {
+            'id': notificationId,
+            'channelId': channelId,
+            'channelName': channelName,
+            'channelDesc': channelDesc,
+            'title': title,
+            'body': body,
+            'badge': structured['badge'] ?? (isMr ? 'DharRide' : 'DharRide'),
+            'personText': structured['personText'] ?? '',
+            'pickupText': structured['pickupText'] ?? '',
+            'dropText': structured['dropText'] ?? '',
+            'fareLabel': structured['fareLabel'] ?? '',
+            'fareValue': structured['fareValue'] ?? '',
+            'color': color.toARGB32(),
+            'playSound': false,
+            'enableVibration': enableVibration,
+            'groupKey': 'com.dharride.notifications.${notification.category.name}',
+            'payload': encodedPayload,
+            'actions': actions
+                .map((a) => {'id': a.id, 'title': a.title})
+                .toList(),
+          },
+        );
+        if (shown == true) return true;
+      } catch (e) {
+        debugPrint('Native RemoteViews notification fallback triggered: $e');
+      }
+    }
 
     try {
       await _notificationsPlugin.show(
@@ -326,12 +474,41 @@ class LocalNotificationService {
         title: title,
         body: body,
         notificationDetails: details,
-        payload: jsonEncode(payloadMap),
+        payload: encodedPayload,
       );
       return true;
     } catch (e) {
-      debugPrint('LocalNotificationService.showNotificationForModel error: $e');
-      return false;
+      debugPrint('LocalNotificationService.showNotificationForModel primary error: $e');
+      // Fallback without largeIcon / HTML formatting in case an OEM device rejects bitmap/HTML
+      try {
+        final fallbackDetails = NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelId,
+            channelName,
+            channelDescription: channelDesc,
+            importance: Importance.max,
+            priority: Priority.high,
+            icon: 'ic_stat_dharride',
+            color: color,
+            playSound: false,
+            silent: true,
+            enableVibration: enableVibration,
+            actions: actions.isNotEmpty ? actions : null,
+            styleInformation: BigTextStyleInformation(bigText, contentTitle: title),
+          ),
+        );
+        await _notificationsPlugin.show(
+          id: notificationId,
+          title: title,
+          body: body,
+          notificationDetails: fallbackDetails,
+          payload: jsonEncode(payloadMap),
+        );
+        return true;
+      } catch (fallbackErr) {
+        debugPrint('LocalNotificationService.showNotificationForModel fallback error: $fallbackErr');
+        return false;
+      }
     }
   }
 
@@ -642,6 +819,80 @@ class LocalNotificationService {
           ];
         }
     }
+  }
+
+  Map<String, String> _buildStructuredCustomFields({
+    required NotificationType type,
+    required UserRole role,
+    required bool isMr,
+    required NotificationModel notification,
+  }) {
+    if (type == NotificationType.systemAlert || type == NotificationType.announcement) {
+      return {
+        'badge': isMr ? 'सूचना' : 'Alert',
+        'personText': '',
+        'pickupText': '',
+        'dropText': '',
+        'fareLabel': '',
+        'fareValue': '',
+      };
+    }
+
+    final driverName = notification.driverName ?? DemoData.demoDriver.name;
+    final autoNumber = notification.autoNumber ?? DemoData.demoDriver.autoNumber;
+    final customerName = DemoData.demoCustomer.name;
+    final fare = (notification.fare ?? 20.0).toStringAsFixed(0);
+    final pickup = notification.pickupAddress ?? 'Dharashiv Central Bus Stand';
+    final drop = notification.destinationAddress ?? 'Government Civil Hospital';
+
+    final String badge;
+    switch (type) {
+      case NotificationType.newRideRequest:
+        badge = isMr ? 'नवीन राइड' : 'New Ride';
+        break;
+      case NotificationType.rideAccepted:
+        badge = isMr ? 'स्वीकारली' : 'Accepted';
+        break;
+      case NotificationType.driverArriving:
+        badge = isMr ? 'येत आहे' : 'Arriving';
+        break;
+      case NotificationType.driverArrived:
+        badge = isMr ? 'पोहोचला' : 'Arrived';
+        break;
+      case NotificationType.rideStarted:
+        badge = isMr ? 'सुरू आहे' : 'In Progress';
+        break;
+      case NotificationType.rideCompleted:
+        badge = isMr ? 'पूर्ण' : 'Completed';
+        break;
+      case NotificationType.rideCancelled:
+        badge = isMr ? 'रद्द' : 'Cancelled';
+        break;
+      case NotificationType.systemAlert:
+      case NotificationType.announcement:
+        badge = isMr ? 'सूचना' : 'Alert';
+        break;
+    }
+
+    final personText = role == UserRole.driver
+        ? (isMr ? '👤 प्रवासी: $customerName' : '👤 Passenger: $customerName')
+        : (isMr ? '👤 चालक: $driverName ($autoNumber)' : '👤 Driver: $driverName ($autoNumber)');
+
+    final pickupText = isMr ? '📍 पिकअप: $pickup' : '📍 Pickup: $pickup';
+    final dropText = isMr ? '🏁 ड्रॉप: $drop' : '🏁 Drop: $drop';
+    final fareLabel = role == UserRole.driver
+        ? (isMr ? 'ठरलेले भाडे (१००% थेट कमाई)' : 'Agreed Fare (0% Commission)')
+        : (isMr ? 'ठरलेले भाडे (०% अतिरिक्त शुल्क)' : 'Agreed Fare (0% Surge)');
+    final fareValue = '₹$fare';
+
+    return {
+      'badge': badge,
+      'personText': personText,
+      'pickupText': pickupText,
+      'dropText': dropText,
+      'fareLabel': fareLabel,
+      'fareValue': fareValue,
+    };
   }
 
   /// Builds context-appropriate notification titles, collapsed body, and expanded
@@ -1211,8 +1462,10 @@ class LocalNotificationService {
 
   int _getStableNotificationId(NotificationType type, String rawId) {
     final base = (type.index + 1) * 1000;
-    final timestampOffset = DateTime.now().millisecondsSinceEpoch % 1000;
-    return base + timestampOffset;
+    final idOffset = rawId.isNotEmpty
+        ? rawId.hashCode.abs() % 1000
+        : DateTime.now().millisecondsSinceEpoch % 1000;
+    return base + idOffset;
   }
 }
 

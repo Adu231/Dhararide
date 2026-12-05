@@ -81,20 +81,23 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
   Widget build(BuildContext context) {
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
+    final onSurface = context.textPrimaryAdaptive;
+    final secondaryText = context.textSecondaryAdaptive;
+    final surfaceColor = context.surfaceAdaptive;
+    final borderColor = context.borderAdaptive;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: BrandConfig.textPrimaryBlack),
+          icon: Icon(Icons.arrow_back, color: onSurface),
           onPressed: () => context.go('/login'),
         ),
         title: Text(
           BrandConfig.appName,
-          style: const TextStyle(
-            color: BrandConfig.textPrimaryBlack,
+          style: TextStyle(
+            color: onSurface,
             fontWeight: FontWeight.w900,
             fontSize: 18,
           ),
@@ -115,10 +118,10 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                       const SizedBox(height: 12),
                       Text(
                         strings.completeCustomerProfile,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w900,
-                          color: BrandConfig.textPrimaryBlack,
+                          color: onSurface,
                           letterSpacing: -0.3,
                         ),
                       ),
@@ -126,9 +129,9 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                       Text(
                         strings.completeProfileSubtitle,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
-                          color: BrandConfig.textSecondary,
+                          color: secondaryText,
                         ),
                       ),
                     ],
@@ -139,31 +142,31 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                 // Preverified Mobile Number Card (Read-only, no re-entry)
                 Text(
                   strings.mobileNumber,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: BrandConfig.textPrimaryBlack,
+                    color: onSurface,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: surfaceColor,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: borderColor),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.phone_android, size: 18, color: BrandConfig.textSecondary),
+                      Icon(Icons.phone_android, size: 18, color: secondaryText),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '+91 ${widget.verifiedPhone}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: BrandConfig.textPrimaryBlack,
+                            color: onSurface,
                           ),
                         ),
                       ),
@@ -201,10 +204,10 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                   children: [
                     Text(
                       strings.fullName,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
-                        color: BrandConfig.textPrimaryBlack,
+                        color: onSurface,
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -215,23 +218,24 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                 TextField(
                   controller: _nameController,
                   textCapitalization: TextCapitalization.words,
+                  style: TextStyle(color: onSurface),
                   decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.person_outline, size: 20),
+                    prefixIcon: Icon(Icons.person_outline, size: 20, color: secondaryText),
                     hintText: isMr ? 'पूर्ण नाव' : 'Full Name',
                     hintStyle: TextStyle(
                       fontSize: 13.5,
-                      color: AppColors.textMuted.withOpacity(0.7),
+                      color: context.textMutedAdaptive,
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: surfaceColor,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
+                      borderSide: BorderSide(color: borderColor),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
+                      borderSide: BorderSide(color: borderColor),
                     ),
                   ),
                 ),
@@ -240,10 +244,10 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
                 // Preferred Language Selection
                 Text(
                   strings.preferredLanguagePrompt,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: BrandConfig.textPrimaryBlack,
+                    color: onSurface,
                   ),
                 ),
                 const SizedBox(height: 8),

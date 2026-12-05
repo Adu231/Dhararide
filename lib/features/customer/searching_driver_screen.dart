@@ -60,7 +60,14 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
               statusBadgeEn: 'Accepted',
               statusBadgeMr: 'स्वीकारले',
             );
-            notifService.showNotificationForModel(notif, userRole: UserRole.customer, isMr: isMr);
+            // Suppress channel audio in foreground so the 70% Ride Accepted overlay
+            // plays the double-car-horn sound exactly once without duplication.
+            notifService.showNotificationForModel(
+              notif,
+              userRole: UserRole.customer,
+              isMr: isMr,
+              playSound: false,
+            );
           } catch (_) {}
 
           context.pushReplacement('/customer/active-ride');

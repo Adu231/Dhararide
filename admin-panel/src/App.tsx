@@ -9,7 +9,10 @@ import { DriversPage } from './pages/DriversPage';
 import { RidesPage } from './pages/RidesPage';
 import { SupportPage } from './pages/SupportPage';
 import { BackupReportsPage } from './pages/BackupReportsPage';
+import { AppUpdateManagementPage } from './pages/AppUpdateManagementPage';
+import { NotificationManagementPage } from './pages/NotificationManagementPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { AccountSettingsPage } from './pages/AccountSettingsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const ProtectedAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -52,7 +55,10 @@ export const App: React.FC = () => {
             <Route path="rides" element={<RidesPage />} />
             <Route path="support" element={<SupportPage />} />
             <Route path="backup-reports" element={<BackupReportsPage />} />
+            <Route path="app-updates" element={<AppUpdateManagementPage />} />
+            <Route path="notification-management" element={<NotificationManagementPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="account-settings" element={<AccountSettingsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

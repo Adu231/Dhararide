@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { UserModel } from '../types/dharride';
-import { adminService } from '../services/adminService';
+import { adminService, TwoFactorChallengeResponse } from '../services/adminService';
 import { isLiveBackendConfigured } from '../services/apiClient';
 
 interface AuthContextValue {
@@ -8,6 +8,13 @@ interface AuthContextValue {
   isCheckingSession: boolean;
   isLiveBackend: boolean;
   login: (identifier: string, credential: string) => Promise<void>;
+  requestLoginChallenge: (
+    identifier: string,
+    password: string
+  ) => Promise<TwoFactorChallengeResponse>;
+  verifyLoginOtp: (challengeToken: string, otp: string) => Promise<void>;
+  completeDevelopmentDemoLogin: (identifier: string) => Promise<void>;
+  updateAdminProfilePreview: (updates: { name: string; email?: string }) => void;
   logout: () => Promise<void>;
 }
 
@@ -37,13 +44,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAdmin(res.admin);
   };
 
+  const requestLoginChallenge = async (identifier: string, password: string) => {
+    return adminService.requestLoginChallenge(identifier, password);
+  };
+
+  const verifyLoginOtp = async (challengeToken: string, otp: string) => {
+    const res = await adminService.verifyLoginOtp(challengeToken, otp);
+    setAdmin(res.admin);
+  };
+
+  const completeDevelopmentDemoLogin = async (identifier: string) => {
+    const res = await adminService.completeDevelopmentDemoLogin(identifier);
+    setAdmin(res.admin);
+  };
+
+  const updateAdminProfilePreview = (updates: { name: string; email?: string }) => {
+    setAdmin((prev) => (prev ? { ...prev, ...updates } : prev));
+  };
+
   const logout = async () => {
     await adminService.logout();
     setAdmin(null);
   };
 
   return (
-    <AuthContext.Provider value={{ admin, isCheckingSession, isLiveBackend, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        admin,
+        isCheckingSession,
+        isLiveBackend,
+        login,
+        requestLoginChallenge,
+        verifyLoginOtp,
+        completeDevelopmentDemoLogin,
+        updateAdminProfilePreview,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

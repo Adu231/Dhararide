@@ -19,6 +19,14 @@ class CustomerProfileScreen extends ConsumerWidget {
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
     final activeLang = ref.watch(languageProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surfaceColor = theme.colorScheme.surface;
+    final onSurface = theme.colorScheme.onSurface;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final mutedText = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
 
     return ResponsiveContainer(
       appBar: AppBar(
@@ -34,9 +42,9 @@ class CustomerProfileScreen extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: borderColor),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.03),
@@ -69,12 +77,16 @@ class CustomerProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   Text(
                     user.name,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: onSurface,
+                    ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     user.phone,
-                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 13, color: secondaryText),
                   ),
                   const SizedBox(height: 8),
                   Container(
@@ -109,25 +121,30 @@ class CustomerProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: borderColor),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.bookmark_outline_rounded, size: 18, color: BrandConfig.textPrimaryBlack),
+                      Icon(Icons.bookmark_outline_rounded, size: 18, color: onSurface),
                       const SizedBox(width: 8),
                       Text(
                         isMr ? 'जतन केलेली ठिकाणे (Saved Locations)' : 'Saved Locations',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: onSurface,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   _buildSavedLocationTile(
+                    context: context,
                     icon: Icons.home_outlined,
                     title: isMr ? 'घर (Home)' : 'Home',
                     address: DemoData.popularPlaces[0].nameEn,
@@ -135,6 +152,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                   ),
                   const Divider(height: 12),
                   _buildSavedLocationTile(
+                    context: context,
                     icon: Icons.work_outline,
                     title: isMr ? 'कार्यालय / कॉलेज (Work)' : 'Work / College',
                     address: DemoData.popularPlaces[2].nameEn,
@@ -142,6 +160,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                   ),
                   const Divider(height: 12),
                   _buildSavedLocationTile(
+                    context: context,
                     icon: Icons.train_outlined,
                     title: isMr ? 'रेल्वे स्टेशन (Station)' : 'Railway Station',
                     address: DemoData.popularPlaces[1].nameEn,
@@ -156,20 +175,24 @@ class CustomerProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: borderColor),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.language, size: 18, color: AppColors.textPrimary),
+                      Icon(Icons.language, size: 18, color: onSurface),
                       const SizedBox(width: 8),
                       Text(
                         strings.languageSettings,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: onSurface,
+                        ),
                       ),
                     ],
                   ),
@@ -178,6 +201,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: _buildLangTile(
+                          context: context,
                           title: 'मराठी',
                           subtitle: 'Marathi',
                           isSelected: activeLang == AppLanguage.marathi,
@@ -187,6 +211,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: _buildLangTile(
+                          context: context,
                           title: 'English',
                           subtitle: 'इंग्रजी',
                           isSelected: activeLang == AppLanguage.english,
@@ -256,16 +281,22 @@ class CustomerProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: borderColor),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   Text(
                     isMr ? 'पेमेंट आणि धाराशिव धोरण' : 'Payment & Dharashiv Policy',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: onSurface,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ListTile(
@@ -309,21 +340,30 @@ class CustomerProfileScreen extends ConsumerWidget {
                     leading: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: BrandConfig.accentYellow.withOpacity(0.2),
+                        color: BrandConfig.accentYellow.withOpacity(0.25),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.phone_in_talk, size: 18, color: BrandConfig.textPrimaryBlack),
+                      child: Icon(
+                        Icons.phone_in_talk,
+                        size: 18,
+                        color: isDark ? BrandConfig.accentYellow : BrandConfig.textPrimaryBlack,
+                      ),
                     ),
-                    title: const Text(
+                    title: Text(
                       BrandConfig.supportPhone,
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: onSurface,
+                      ),
                     ),
                     subtitle: Text(
                       isMr ? 'धाराशिव हेल्पलाइन व ग्राहक मदत कक्ष' : 'Dharashiv Direct Customer Helpline',
-                      style: const TextStyle(fontSize: 11),
+                      style: TextStyle(fontSize: 11, color: secondaryText),
                     ),
                   ),
                 ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -362,29 +402,49 @@ class CustomerProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildSavedLocationTile({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required String address,
     required VoidCallback onTap,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final mutedText = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+
     return InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: AppColors.textSecondary),
+            Icon(icon, size: 18, color: secondaryText),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                  Text(address, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: onSurface,
+                    ),
+                  ),
+                  Text(
+                    address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: mutedText),
+                  ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+            Icon(Icons.chevron_right, size: 18, color: mutedText),
           ],
         ),
       ),
@@ -392,21 +452,37 @@ class CustomerProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildLangTile({
+    required BuildContext context,
     required String title,
     required String subtitle,
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final bgColor = isSelected
+        ? BrandConfig.accentYellowLight
+        : (isDark ? AppColors.darkSurfaceElevated : AppColors.surface);
+    final borderColor = isSelected
+        ? BrandConfig.accentYellowDark
+        : (isDark ? AppColors.darkBorder : AppColors.border);
+    final titleColor = isSelected
+        ? BrandConfig.textPrimaryBlack
+        : theme.colorScheme.onSurface;
+    final subColor = isSelected
+        ? BrandConfig.textSecondary
+        : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary);
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
         decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellowLight : AppColors.surface,
+          color: bgColor,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+            color: borderColor,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -417,10 +493,10 @@ class CustomerProfileScreen extends ConsumerWidget {
               style: TextStyle(
                 fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
                 fontSize: 13.5,
-                color: BrandConfig.textPrimaryBlack,
+                color: titleColor,
               ),
             ),
-            Text(subtitle, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+            Text(subtitle, style: TextStyle(fontSize: 10, color: subColor)),
           ],
         ),
       ),

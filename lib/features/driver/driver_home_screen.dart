@@ -52,9 +52,9 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         height: MediaQuery.of(ctx).size.height * 0.8,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        decoration: BoxDecoration(
+          color: ctx.surfaceAdaptive,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: Column(
@@ -266,7 +266,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.primaryLight,
+            color: context.isDarkMode ? const Color(0xFF221E11) : AppColors.primaryLight,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.primary, width: 2),
             boxShadow: [
@@ -284,13 +284,13 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.notification_important, color: AppColors.warning, size: 22),
-                      SizedBox(width: 8),
+                      const Icon(Icons.notification_important, color: AppColors.warning, size: 22),
+                      const SizedBox(width: 8),
                       Text(
                         'New Ride Request',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.textPrimary),
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: context.textPrimaryAdaptive),
                       ),
                     ],
                   ),
@@ -318,9 +318,9 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.borderAdaptive),
                 ),
                 child: Row(
                   children: [
@@ -330,20 +330,20 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                       child: Icon(Icons.person, color: AppColors.textPrimary, size: 20),
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Rahul Deshmukh',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Row(
                             children: [
-                              Icon(Icons.star, size: 14, color: AppColors.primaryDark),
-                              SizedBox(width: 4),
-                              Text('4.8 ★ • Cash Payment', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              const Icon(Icons.star, size: 14, color: AppColors.primaryDark),
+                              const SizedBox(width: 4),
+                              Text('4.8 ★ • Cash Payment', style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive)),
                             ],
                           ),
                         ],
@@ -378,9 +378,9 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.borderAdaptive),
                 ),
                 child: Column(
                   children: [
@@ -398,43 +398,43 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Text('Pickup Location:', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                                    Row(
+                                    Text('Pickup Location:', style: TextStyle(fontSize: 10, color: context.textMutedAdaptive)),
+                                    const Row(
                                       children: [
-                                        const Icon(Icons.near_me, size: 11, color: AppColors.info),
-                                        const SizedBox(width: 2),
-                                        const Text('See on Map >', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.info)),
+                                        Icon(Icons.near_me, size: 11, color: AppColors.info),
+                                        SizedBox(width: 2),
+                                        Text('See on Map >', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.info)),
                                       ],
                                     ),
                                   ],
                                 ),
-                                const Text('Dharashiv Central Bus Stand', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                const Text('Platform 2, Shivaji Chowk Exit', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                Text('Dharashiv Central Bus Stand', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive)),
+                                Text('Platform 2, Shivaji Chowk Exit', style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive)),
                               ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.only(left: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Icon(Icons.more_vert, size: 14, color: AppColors.textMuted),
+                        child: Icon(Icons.more_vert, size: 14, color: context.textMutedAdaptive),
                       ),
                     ),
-                    const Row(
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.location_on, color: AppColors.error, size: 18),
-                        SizedBox(width: 10),
+                        const Icon(Icons.location_on, color: AppColors.error, size: 18),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Destination Drop:', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                              Text('Government Civil Hospital & College', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('Main OPD Gate, Hospital Road', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              Text('Destination Drop:', style: TextStyle(fontSize: 10, color: context.textMutedAdaptive)),
+                              Text('Government Civil Hospital & College', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive)),
+                              Text('Main OPD Gate, Hospital Road', style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive)),
                             ],
                           ),
                         ),
@@ -449,34 +449,34 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.borderAdaptive),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    const Column(
+                    Column(
                       children: [
-                        Text('Distance', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                        SizedBox(height: 2),
-                        Text('2.4 km', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text('Distance', style: TextStyle(fontSize: 10, color: context.textMutedAdaptive)),
+                        const SizedBox(height: 2),
+                        Text('2.4 km', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive)),
                       ],
                     ),
-                    Container(height: 24, width: 1, color: AppColors.border),
-                    const Column(
+                    Container(height: 24, width: 1, color: context.borderAdaptive),
+                    Column(
                       children: [
-                        Text('Est. Time', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                        SizedBox(height: 2),
-                        Text('8 mins', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text('Est. Time', style: TextStyle(fontSize: 10, color: context.textMutedAdaptive)),
+                        const SizedBox(height: 2),
+                        Text('8 mins', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive)),
                       ],
                     ),
-                    Container(height: 24, width: 1, color: AppColors.border),
-                    const Column(
+                    Container(height: 24, width: 1, color: context.borderAdaptive),
+                    Column(
                       children: [
-                        Text('Sample Fare', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                        SizedBox(height: 2),
-                        Text('₹25', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.success)),
+                        Text('Sample Fare', style: TextStyle(fontSize: 10, color: context.textMutedAdaptive)),
+                        const SizedBox(height: 2),
+                        const Text('₹25', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.success)),
                       ],
                     ),
                   ],
@@ -497,15 +497,15 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                 height: 44,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.textPrimary, width: 1.2),
-                    backgroundColor: Colors.white,
+                    foregroundColor: context.textPrimaryAdaptive,
+                    side: BorderSide(color: context.borderAdaptive, width: 1.2),
+                    backgroundColor: context.surfaceAdaptive,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: const Icon(Icons.location_searching_rounded, size: 18, color: AppColors.error),
-                  label: const Text(
+                  label: Text(
                     'See Customer Current Location',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive),
                   ),
                   onPressed: () => _showCustomerLocationModal(context),
                 ),
@@ -557,7 +557,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.surfaceAdaptive,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.info.withOpacity(0.5), width: 1.5),
             boxShadow: [
@@ -719,7 +719,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.surfaceAdaptive,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.warning.withOpacity(0.5), width: 1.5),
             boxShadow: [
@@ -841,7 +841,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.surfaceAdaptive,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.primaryDark, width: 2),
             boxShadow: [
@@ -945,7 +945,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.surfaceAdaptive,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.success.withOpacity(0.5), width: 1.5),
             boxShadow: [
@@ -1043,7 +1043,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.surfaceAdaptive,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
             boxShadow: [
@@ -1131,7 +1131,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
     final totalRides = driver?.totalRides ?? (earnings['totalRidesCount'] as int? ?? 0);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Row(
           children: [
@@ -1140,8 +1140,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(driver?.name ?? 'Ramesh Shinde', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text(driver?.autoNumber ?? 'MH-25-AZ-4589', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text(driver?.name ?? 'Ramesh Shinde', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.textPrimaryAdaptive)),
+                Text(driver?.autoNumber ?? 'MH-25-AZ-4589', style: TextStyle(fontSize: 12, color: context.textMutedAdaptive)),
               ],
             ),
           ],
@@ -1162,10 +1162,10 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: _isOnline ? AppColors.success.withOpacity(0.1) : AppColors.surface,
+                color: _isOnline ? AppColors.success.withOpacity(0.12) : context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: _isOnline ? AppColors.success.withOpacity(0.3) : AppColors.border,
+                  color: _isOnline ? AppColors.success.withOpacity(0.35) : context.borderAdaptive,
                 ),
               ),
               child: Row(
@@ -1217,13 +1217,13 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.bolt, color: AppColors.primaryDark, size: 18),
-                    SizedBox(width: 6),
+                    const Icon(Icons.bolt, color: AppColors.primaryDark, size: 18),
+                    const SizedBox(width: 6),
                     Text(
                       'Mock Ride Simulation',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textSecondary),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textSecondaryAdaptive),
                     ),
                   ],
                 ),

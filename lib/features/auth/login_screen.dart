@@ -167,11 +167,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final surfaceColor = theme.colorScheme.surface;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : BrandConfig.textSecondary;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: ResponsiveContainer(
-        child: SafeArea(
+    return ResponsiveContainer(
+      child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             child: Column(
@@ -187,29 +192,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: 14),
                       Text(
                         BrandConfig.appName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.w900,
-                          color: BrandConfig.textPrimaryBlack,
+                          color: onSurface,
                           letterSpacing: -0.5,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         strings.welcomeToDharRide,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: BrandConfig.textPrimaryBlack,
+                          color: onSurface,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         strings.enterMobilePrompt,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
-                          color: BrandConfig.textSecondary,
+                          color: secondaryText,
                         ),
                       ),
                     ],
@@ -220,10 +225,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 // Common Entry Phone Number Input
                 Text(
                   strings.mobileNumber,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.bold,
-                    color: BrandConfig.textPrimaryBlack,
+                    color: onSurface,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -232,6 +237,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   keyboardType: TextInputType.phone,
                   enabled: !_isLoading,
                   maxLength: 10,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: onSurface,
+                  ),
                   buildCounter: (context, {required currentLength, required isFocused, maxLength}) => null,
                   onChanged: (val) {
                     if (_isOtpSent) {
@@ -244,36 +254,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.phone_android, size: 20, color: BrandConfig.textPrimaryBlack),
+                          Icon(Icons.phone_android, size: 20, color: onSurface),
                           const SizedBox(width: 8),
-                          const Text(
+                          Text(
                             '+91',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
-                              color: BrandConfig.textPrimaryBlack,
+                              color: onSurface,
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(width: 1, height: 20, color: AppColors.border),
+                          Container(width: 1, height: 20, color: borderColor),
                         ],
                       ),
                     ),
                     hintText: isMr ? '१०-अंकी मोबाईल नंबर' : '10-digit mobile number',
                     hintStyle: TextStyle(
                       fontSize: 14,
-                      color: AppColors.textMuted.withOpacity(0.6),
+                      color: isDark ? AppColors.darkTextMuted : AppColors.textMuted.withOpacity(0.6),
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: surfaceColor,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: AppColors.border),
+                      borderSide: BorderSide(color: borderColor),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: AppColors.border),
+                      borderSide: BorderSide(color: borderColor),
                     ),
                   ),
                 ),
@@ -297,10 +307,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             Expanded(
                               child: Text(
                                 strings.enterOtpTitle,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
-                                  color: BrandConfig.textPrimaryBlack,
+                                  color: onSurface,
                                 ),
                               ),
                             ),
@@ -325,9 +335,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${strings.otpSentToNotice} +91 $_cleanPhone',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: BrandConfig.textSecondary,
+                            color: secondaryText,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -336,11 +346,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           keyboardType: TextInputType.number,
                           maxLength: 4,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 10,
-                            color: BrandConfig.textPrimaryBlack,
+                            color: onSurface,
                           ),
                           decoration: InputDecoration(
                             counterText: '',
@@ -350,15 +360,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               letterSpacing: 10,
                             ),
                             filled: true,
-                            fillColor: Colors.white,
+                            fillColor: surfaceColor,
                             contentPadding: const EdgeInsets.symmetric(vertical: 12),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: borderColor),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: borderColor),
                             ),
                           ),
                         ),
@@ -370,10 +380,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               onPressed: _handleSendOtp,
                               child: Text(
                                 strings.resendOtpText,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: BrandConfig.textPrimaryBlack,
+                                  color: onSurface,
                                 ),
                               ),
                             ),
@@ -402,9 +412,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: surfaceColor,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: borderColor),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withOpacity(0.03),
@@ -434,10 +444,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           children: [
                             Text(
                               strings.becomeDriver,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.bold,
-                                color: BrandConfig.textPrimaryBlack,
+                                color: onSurface,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -445,9 +455,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               strings.becomeDriverSubtitle,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: BrandConfig.textSecondary,
+                                color: secondaryText,
                               ),
                             ),
                           ],
@@ -478,10 +488,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Center(
                   child: Text(
                     strings.loginDemoHint,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: BrandConfig.textSecondary,
+                      color: secondaryText,
                     ),
                   ),
                 ),
@@ -510,7 +520,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -519,29 +528,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     required String phone,
     required IconData icon,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
     return InkWell(
       onTap: () => _selectDemoAccount(phone),
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: isDark ? AppColors.darkSurface : AppColors.surface,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.border,
+          ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 14, color: BrandConfig.textPrimaryBlack),
+            Icon(icon, size: 14, color: onSurface),
             const SizedBox(width: 4),
             Flexible(
               child: Text(
                 label,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
-                  color: BrandConfig.textPrimaryBlack,
+                  color: onSurface,
                 ),
               ),
             ),

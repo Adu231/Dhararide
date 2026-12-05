@@ -27,17 +27,19 @@ class AutoRickshawIcon extends StatelessWidget {
           ),
         ],
       ),
-      padding: EdgeInsets.all(size * 0.15),
-      child: Image.asset(
-        BrandConfig.appLogoAsset,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) {
-          return Icon(
-            Icons.electric_rickshaw,
-            size: size * 0.6,
-            color: BrandConfig.textPrimaryBlack,
-          );
-        },
+      padding: EdgeInsets.all(size * 0.14),
+      child: ClipOval(
+        child: Image.asset(
+          BrandConfig.appLogoAsset,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return Icon(
+              Icons.electric_rickshaw,
+              size: size * 0.6,
+              color: BrandConfig.textPrimaryBlack,
+            );
+          },
+        ),
       ),
     );
   }

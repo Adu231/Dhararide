@@ -424,9 +424,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               height: 44,
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: context.surfaceAdaptive,
                                 borderRadius: BorderRadius.circular(22),
-                                border: Border.all(color: AppColors.border.withOpacity(0.8)),
+                                border: Border.all(color: context.borderAdaptive.withOpacity(0.8)),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withOpacity(0.08),
@@ -440,13 +440,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                 children: [
                                   const AutoRickshawIcon(size: 24),
                                   const SizedBox(width: 6),
-                                  const Flexible(
+                                  Flexible(
                                     child: Text(
                                       BrandConfig.appName,
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w900,
-                                        color: AppColors.textPrimary,
+                                        color: context.textPrimaryAdaptive,
                                         letterSpacing: -0.3,
                                       ),
                                       overflow: TextOverflow.ellipsis,
@@ -489,9 +489,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   height: 44,
                                   padding: const EdgeInsets.symmetric(horizontal: 12),
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    color: context.surfaceAdaptive,
                                     borderRadius: BorderRadius.circular(22),
-                                    border: Border.all(color: AppColors.border.withOpacity(0.8)),
+                                    border: Border.all(color: context.borderAdaptive.withOpacity(0.8)),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withOpacity(0.08),
@@ -503,14 +503,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.language, size: 16, color: AppColors.textPrimary),
+                                      Icon(Icons.language, size: 16, color: context.textPrimaryAdaptive),
                                       const SizedBox(width: 5),
                                       Text(
                                         isMr ? 'English' : 'मराठी',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.bold,
-                                          color: AppColors.textPrimary,
+                                          color: context.textPrimaryAdaptive,
                                         ),
                                       ),
                                     ],
@@ -530,9 +530,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   height: 44,
                                   width: 44,
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    color: context.surfaceAdaptive,
                                     shape: BoxShape.circle,
-                                    border: Border.all(color: AppColors.border.withOpacity(0.8)),
+                                    border: Border.all(color: context.borderAdaptive.withOpacity(0.8)),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withOpacity(0.08),
@@ -632,7 +632,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             builder: (context, scrollController) {
               return Container(
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                   boxShadow: [
                     BoxShadow(
@@ -668,18 +668,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                             children: [
                               Text(
                                 '${strings.greetingHello} ${user?.name ?? (isMr ? 'ग्राहक' : 'Customer')}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
+                                  color: context.textPrimaryAdaptive,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 strings.whereToGo,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.textSecondary,
+                                  color: context.textSecondaryAdaptive,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -717,9 +717,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: context.elevatedAdaptive,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.borderAdaptive),
                       ),
                       child: Row(
                         children: [
@@ -769,20 +769,20 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                       children: [
                                         Text(
                                           strings.pickupLocation.toUpperCase(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 9,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textMuted,
+                                            color: context.textMutedAdaptive,
                                             letterSpacing: 0.5,
                                           ),
                                         ),
                                         const SizedBox(height: 1),
                                         Text(
                                           _pickup.getName(isMr),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
+                                            color: context.textPrimaryAdaptive,
                                           ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
@@ -791,7 +791,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                     ),
                                   ),
                                 ),
-                                const Divider(height: 10, color: AppColors.border),
+                                Divider(height: 10, color: context.borderAdaptive),
                                 // Destination Field
                                 InkWell(
                                   onTap: () => _showPlacePicker(isPickup: false),
@@ -803,20 +803,20 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                       children: [
                                         Text(
                                           strings.destinationLocation.toUpperCase(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 9,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textMuted,
+                                            color: context.textMutedAdaptive,
                                             letterSpacing: 0.5,
                                           ),
                                         ),
                                         const SizedBox(height: 1),
                                         Text(
                                           _destination.getName(isMr),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
+                                            color: context.textPrimaryAdaptive,
                                           ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
@@ -861,9 +861,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.surfaceAdaptive,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.borderAdaptive),
                       ),
                       child: Row(
                         children: [
@@ -873,10 +873,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               children: [
                                 Text(
                                   strings.suggestedFare,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textMuted,
+                                    color: context.textMutedAdaptive,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -887,18 +887,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   children: [
                                     Text(
                                       '₹${roundedFare.toStringAsFixed(0)}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 22,
                                         fontWeight: FontWeight.w900,
-                                        color: AppColors.textPrimary,
+                                        color: context.textPrimaryAdaptive,
                                       ),
                                     ),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: AppColors.surface,
+                                        color: context.elevatedAdaptive,
                                         borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: AppColors.border),
+                                        border: Border.all(color: context.borderAdaptive),
                                       ),
                                       child: _isLoadingRoute
                                           ? const SizedBox(
@@ -1010,20 +1010,20 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                             color: BrandConfig.accentYellow.withOpacity(0.2),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.history_rounded,
                             size: 18,
-                            color: BrandConfig.textPrimaryBlack,
+                            color: context.textPrimaryAdaptive,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             strings.recentlyVisitedPlaces,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
+                              color: context.textPrimaryAdaptive,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1032,16 +1032,16 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppColors.surface,
+                            color: context.elevatedAdaptive,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.border),
+                            border: Border.all(color: context.borderAdaptive),
                           ),
                           child: Text(
                             isMr ? 'अलीकडील' : 'Recent',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
+                              color: context.textSecondaryAdaptive,
                             ),
                           ),
                         ),
@@ -1075,10 +1075,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               width: 195,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: isSelected ? AppColors.primaryLight : Colors.white,
+                                color: isSelected
+                                    ? (context.isDarkMode ? const Color(0xFF2B2410) : AppColors.primaryLight)
+                                    : context.elevatedAdaptive,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: isSelected ? AppColors.primary : AppColors.border,
+                                  color: isSelected ? AppColors.primary : context.borderAdaptive,
                                   width: isSelected ? 1.8 : 1,
                                 ),
                                 boxShadow: [
@@ -1108,47 +1110,47 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                       ),
                                       const SizedBox(width: 6),
                                       Expanded(
-                                        child: Text(
-                                          isMr ? 'अलीकडील ड्रॉप' : 'Recent drop',
-                                          style: const TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.textMuted,
+                                          child: Text(
+                                            isMr ? 'अलीकडील ड्रॉप' : 'Recent drop',
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: context.textMutedAdaptive,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                         ),
+                                        if (isSelected)
+                                          const Icon(
+                                            Icons.check_circle,
+                                            size: 15,
+                                            color: AppColors.primaryDark,
+                                          ),
+                                      ],
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      place.getName(isMr),
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: context.textPrimaryAdaptive,
+                                        height: 1.25,
                                       ),
-                                      if (isSelected)
-                                        const Icon(
-                                          Icons.check_circle,
-                                          size: 15,
-                                          color: AppColors.primaryDark,
-                                        ),
-                                    ],
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    place.getName(isMr),
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.textPrimary,
-                                      height: 1.25,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    place.address,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppColors.textMuted,
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      place.address,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: context.textMutedAdaptive,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
                                 ],
                               ),
                             ),
@@ -1162,9 +1164,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: context.elevatedAdaptive,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.borderAdaptive),
                       ),
                       child: Row(
                         children: [
@@ -1195,26 +1197,28 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     required VoidCallback onTap,
     Color? iconColor,
   }) {
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.12),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        icon: Icon(icon, size: 22, color: iconColor ?? BrandConfig.textPrimaryBlack),
-        onPressed: onTap,
-        padding: EdgeInsets.zero,
-        tooltip: tooltip,
+    return Builder(
+      builder: (context) => Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: context.surfaceAdaptive,
+          shape: BoxShape.circle,
+          border: Border.all(color: context.borderAdaptive),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.12),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: IconButton(
+          icon: Icon(icon, size: 22, color: iconColor ?? context.textPrimaryAdaptive),
+          onPressed: onTap,
+          padding: EdgeInsets.zero,
+          tooltip: tooltip,
+        ),
       ),
     );
   }

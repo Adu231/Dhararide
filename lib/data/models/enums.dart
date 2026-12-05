@@ -188,3 +188,60 @@ enum NotificationType {
 
   bool get isRideEvent => category == NotificationCategory.rides;
 }
+
+/// Target audience role for Admin-composed push notifications.
+enum NotificationTargetRole {
+  allUsers,
+  customers,
+  drivers,
+  specificUser;
+
+  static NotificationTargetRole fromString(String? value) {
+    switch (value?.toLowerCase().trim()) {
+      case 'customers':
+      case 'customer':
+        return NotificationTargetRole.customers;
+      case 'drivers':
+      case 'driver':
+        return NotificationTargetRole.drivers;
+      case 'specific_user':
+      case 'specificuser':
+        return NotificationTargetRole.specificUser;
+      case 'all_users':
+      case 'all':
+      default:
+        return NotificationTargetRole.allUsers;
+    }
+  }
+}
+
+/// Predefined Admin push notification categories.
+enum PushNotificationKind {
+  generalAnnouncement,
+  rideBookingReminder,
+  importantNotice,
+  serviceUpdate,
+  promotional,
+  maintenanceAlert,
+  custom;
+
+  static PushNotificationKind fromString(String? value) {
+    switch (value?.toLowerCase().trim()) {
+      case 'ride_booking_reminder':
+        return PushNotificationKind.rideBookingReminder;
+      case 'important_notice':
+        return PushNotificationKind.importantNotice;
+      case 'service_update':
+        return PushNotificationKind.serviceUpdate;
+      case 'promotional':
+        return PushNotificationKind.promotional;
+      case 'maintenance_alert':
+        return PushNotificationKind.maintenanceAlert;
+      case 'custom':
+        return PushNotificationKind.custom;
+      case 'general_announcement':
+      default:
+        return PushNotificationKind.generalAnnouncement;
+    }
+  }
+}

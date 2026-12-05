@@ -29,6 +29,14 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
     final user = ref.watch(currentUserProvider);
     final customerId = user?.id ?? DemoData.demoCustomer.id;
     final rideRepo = ref.watch(rideRepositoryProvider.notifier);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surfaceColor = theme.colorScheme.surface;
+    final onSurface = theme.colorScheme.onSurface;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final mutedText = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
 
     // Isolate rides specifically to this authenticated customer
     final allCustomerRides = rideRepo.getRidesForCustomer(customerId);
@@ -110,19 +118,22 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
           if (allCustomerRides.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
-                children: [
-                  _buildFilterChip(0, isMr ? 'सर्व' : 'All (${allCustomerRides.length})'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip(
-                    1,
-                    isMr
-                        ? 'पूर्ण'
-                        : 'Completed (${allCustomerRides.where((r) => r.status == RideStatus.rideCompleted).length})',
-                  ),
-                  const SizedBox(width: 8),
-                  _buildFilterChip(2, isMr ? 'रद्द' : 'Cancelled'),
-                ],
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildFilterChip(0, isMr ? 'सर्व' : 'All (${allCustomerRides.length})'),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(
+                      1,
+                      isMr
+                          ? 'पूर्ण'
+                          : 'Completed (${allCustomerRides.where((r) => r.status == RideStatus.rideCompleted).length})',
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(2, isMr ? 'रद्द' : 'Cancelled'),
+                  ],
+                ),
               ),
             ),
 
@@ -199,10 +210,10 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                         child: Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: surfaceColor,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: isLive ? BrandConfig.accentYellowDark : AppColors.border,
+                              color: isLive ? BrandConfig.accentYellowDark : borderColor,
                               width: isLive ? 1.8 : 1,
                             ),
                             boxShadow: [
@@ -224,16 +235,16 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: AppColors.surface,
+                                          color: isDark ? AppColors.darkSurfaceElevated : AppColors.surface,
                                           borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: AppColors.border),
+                                          border: Border.all(color: borderColor),
                                         ),
                                         child: Text(
                                           ride.id,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 12,
-                                            color: AppColors.textSecondary,
+                                            color: secondaryText,
                                           ),
                                         ),
                                       ),
@@ -298,14 +309,22 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                                       children: [
                                         Text(
                                           ride.pickup.placeName,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13.5,
+                                            color: onSurface,
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         const SizedBox(height: 12),
                                         Text(
                                           ride.destination.placeName,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13.5,
+                                            color: onSurface,
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -322,29 +341,35 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.person, size: 16, color: AppColors.textSecondary),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        ride.driverName ?? (isMr ? 'ऑटो चालक' : 'Auto Driver'),
-                                        style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                                      ),
-                                      if (ride.autoNumber != null) ...[
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '(${ride.autoNumber})',
-                                          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.person, size: 16, color: secondaryText),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            ride.driverName ?? (isMr ? 'ऑटो चालक' : 'Auto Driver'),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 12.5, color: secondaryText),
+                                          ),
                                         ),
+                                        if (ride.autoNumber != null) ...[
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '(${ride.autoNumber})',
+                                            style: TextStyle(fontSize: 11, color: mutedText),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     '₹${ride.finalFare?.toStringAsFixed(0) ?? ride.suggestedFare.toStringAsFixed(0)}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontWeight: FontWeight.w900,
                                       fontSize: 16,
-                                      color: BrandConfig.textPrimaryBlack,
+                                      color: onSurface,
                                     ),
                                   ),
                                 ],
@@ -363,16 +388,22 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
 
   Widget _buildFilterChip(int index, String label) {
     final isSelected = _selectedFilterIndex == index;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return InkWell(
       onTap: () => setState(() => _selectedFilterIndex = index),
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellow : Colors.white,
+          color: isSelected
+              ? BrandConfig.accentYellow
+              : (isDark ? AppColors.darkSurface : Colors.white),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+            color: isSelected
+                ? BrandConfig.accentYellowDark
+                : (isDark ? AppColors.darkBorder : AppColors.border),
             width: isSelected ? 1.4 : 1,
           ),
         ),
@@ -381,7 +412,9 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: BrandConfig.textPrimaryBlack,
+            color: isSelected
+                ? BrandConfig.textPrimaryBlack
+                : theme.colorScheme.onSurface,
           ),
         ),
       ),

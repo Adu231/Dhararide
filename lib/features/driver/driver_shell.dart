@@ -40,13 +40,21 @@ class DriverShell extends ConsumerWidget {
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
     final selectedIndex = _calculateSelectedIndex(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final navBg = isDark ? AppColors.darkSurface : Colors.white;
+    final navBorder = isDark ? AppColors.darkBorder : const Color(0xFFE9ECEF);
+    final unselectedColor =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final selectedLabelColor =
+        isDark ? AppColors.darkTextPrimary : BrandConfig.textPrimaryBlack;
 
     return ResponsiveContainer(
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(
-            top: BorderSide(color: Color(0xFFE9ECEF), width: 1),
+          color: navBg,
+          border: Border(
+            top: BorderSide(color: navBorder, width: 1),
           ),
           boxShadow: [
             BoxShadow(
@@ -61,21 +69,21 @@ class DriverShell extends ConsumerWidget {
           child: NavigationBarTheme(
             data: NavigationBarThemeData(
               indicatorColor: BrandConfig.accentYellow,
-              backgroundColor: Colors.white,
+              backgroundColor: navBg,
               elevation: 0,
               height: 64,
               labelTextStyle: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.selected)) {
-                  return const TextStyle(
+                  return TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
-                    color: BrandConfig.textPrimaryBlack,
+                    color: selectedLabelColor,
                   );
                 }
-                return const TextStyle(
+                return TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
+                  color: unselectedColor,
                 );
               }),
               iconTheme: WidgetStateProperty.resolveWith((states) {
@@ -85,8 +93,8 @@ class DriverShell extends ConsumerWidget {
                     size: 22,
                   );
                 }
-                return const IconThemeData(
-                  color: AppColors.textSecondary,
+                return IconThemeData(
+                  color: unselectedColor,
                   size: 22,
                 );
               }),

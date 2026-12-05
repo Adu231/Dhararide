@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notification Dark Mode Tokens -->
+    <color name="notif_text_primary">#FFFFFF</color>
+    <color name="notif_text_secondary">#D1D5DB</color>
+    <color name="notif_card_bg">#1F242D</color>
+    <color name="notif_card_stroke">#374151</color>
+    <color name="notif_btn_secondary_bg">#1F242D</color>
+    <color name="notif_btn_secondary_text">#FFFFFF</color>
+    <color name="notif_fare_pill_bg">#FFC107</color>
+    <color name="notif_fare_pill_text">#111111</color>
+</resources>
+

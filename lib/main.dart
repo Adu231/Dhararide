@@ -108,6 +108,8 @@ class _DharRideAppState extends ConsumerState<DharRideApp> {
       title: BrandConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
       routerConfig: router,
       locale: Locale(activeLanguage.code),
       supportedLocales: const [

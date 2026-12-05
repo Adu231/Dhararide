@@ -27,6 +27,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(stringsProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final inactiveDot = isDark ? const Color(0xFF4B5563) : AppColors.border;
+    final slideIconColor = isDark ? AppColors.primary : AppColors.textPrimary;
 
     final slides = [
       {
@@ -61,8 +68,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     onPressed: _finishOnboarding,
                     child: Text(
                       strings.skip,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
+                      style: TextStyle(
+                        color: secondaryText,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -92,27 +99,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: Icon(
                             item['icon'] as IconData,
                             size: 54,
-                            color: AppColors.textPrimary,
+                            color: slideIconColor,
                           ),
                         ),
                         const SizedBox(height: 32),
                         Text(
                           item['title'] as String,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            color: onSurface,
                           ),
                         ),
                         const SizedBox(height: 14),
                         Text(
                           item['desc'] as String,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             height: 1.5,
-                            color: AppColors.textSecondary,
+                            color: secondaryText,
                           ),
                         ),
                       ],
@@ -130,7 +137,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     width: _currentPage == index ? 24 : 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: _currentPage == index ? AppColors.primary : AppColors.border,
+                      color: _currentPage == index ? AppColors.primary : inactiveDot,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),

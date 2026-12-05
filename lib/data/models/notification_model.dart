@@ -28,6 +28,12 @@ class NotificationModel {
   final String? dropDistance; // e.g., '6.8 km'
   final String? statusBadgeEn; // e.g., 'Accepted' or 'Done'
   final String? statusBadgeMr; // e.g., 'स्वीकारले' or 'पूर्ण'
+  // Role-based push notification compatibility fields
+  final NotificationTargetRole? targetRole;
+  final String? targetUserId;
+  final String? deepLink;
+  final PushNotificationKind? pushKind;
+  final DateTime? createdAt;
 
   const NotificationModel({
     required this.id,
@@ -56,6 +62,11 @@ class NotificationModel {
     this.dropDistance,
     this.statusBadgeEn,
     this.statusBadgeMr,
+    this.targetRole,
+    this.targetUserId,
+    this.deepLink,
+    this.pushKind,
+    this.createdAt,
   }) : category = category ??
             (type == NotificationType.systemAlert || type == NotificationType.announcement
                 ? NotificationCategory.alerts
@@ -118,6 +129,11 @@ class NotificationModel {
     String? dropDistance,
     String? statusBadgeEn,
     String? statusBadgeMr,
+    NotificationTargetRole? targetRole,
+    String? targetUserId,
+    String? deepLink,
+    PushNotificationKind? pushKind,
+    DateTime? createdAt,
   }) {
     return NotificationModel(
       id: id ?? this.id,
@@ -146,6 +162,89 @@ class NotificationModel {
       dropDistance: dropDistance ?? this.dropDistance,
       statusBadgeEn: statusBadgeEn ?? this.statusBadgeEn,
       statusBadgeMr: statusBadgeMr ?? this.statusBadgeMr,
+      targetRole: targetRole ?? this.targetRole,
+      targetUserId: targetUserId ?? this.targetUserId,
+      deepLink: deepLink ?? this.deepLink,
+      pushKind: pushKind ?? this.pushKind,
+      createdAt: createdAt ?? this.createdAt,
     );
+  }
+
+  /// Parses an Admin-composed / future FCM payload into a [NotificationModel].
+  factory NotificationModel.fromPushPayload(Map<String, dynamic> json) {
+    final kind = PushNotificationKind.fromString(
+      json['notificationType'] as String? ?? json['pushKind'] as String?,
+    );
+    final role = NotificationTargetRole.fromString(
+      json['targetAudience'] as String? ?? json['targetRole'] as String?,
+    );
+    final rawCreatedAt = json['createdAt'] as String?;
+    final parsedDate =
+        rawCreatedAt != null ? DateTime.tryParse(rawCreatedAt) : null;
+    final title = (json['title'] as String?)?.trim() ?? 'DharRide';
+    final message = (json['message'] as String?)?.trim() ?? '';
+
+    return NotificationModel(
+      id: (json['id'] as String?) ?? 'push_${DateTime.now().millisecondsSinceEpoch}',
+      titleEn: (json['titleEn'] as String?) ?? title,
+      titleMr: (json['titleMr'] as String?) ?? title,
+      bodyEn: (json['bodyEn'] as String?) ?? message,
+      bodyMr: (json['bodyMr'] as String?) ?? message,
+      timestamp: (json['timestamp'] as String?) ?? 'Just now',
+      isRead: json['isRead'] as bool? ?? false,
+      type: NotificationType.announcement,
+      category: NotificationCategory.alerts,
+      rideId: json['rideId'] as String?,
+      targetRole: role,
+      targetUserId: json['targetUserId'] as String?,
+      deepLink: (json['deepLink'] as String?)?.trim(),
+      pushKind: kind,
+      createdAt: parsedDate,
+    );
+  }
+
+  Map<String, dynamic> toPushJson() {
+    return {
+      'id': id,
+      'title': titleEn,
+      'message': bodyEn,
+      'notificationType': pushKind?.name ?? 'general_announcement',
+      'targetAudience': targetRole?.name ?? 'allUsers',
+      if (targetUserId != null) 'targetUserId': targetUserId,
+      if (deepLink != null) 'deepLink': deepLink,
+      'createdAt': (createdAt ?? DateTime.now()).toIso8601String(),
+      'isRead': isRead,
+    };
+  }
+
+  /// Checks whether this notification is targeted at the active user role/ID.
+  bool isTargetedForUser({required UserRole role, String? userId}) {
+    final target = targetRole ?? NotificationTargetRole.allUsers;
+    switch (target) {
+      case NotificationTargetRole.allUsers:
+        return true;
+      case NotificationTargetRole.customers:
+        return role == UserRole.customer;
+      case NotificationTargetRole.drivers:
+        return role == UserRole.driver;
+      case NotificationTargetRole.specificUser:
+        return userId != null && userId.isNotEmpty && targetUserId == userId;
+    }
+  }
+
+  /// Resolves the destination app route for this notification.
+  String resolveNavigationRoute(UserRole currentRole) {
+    if (deepLink != null && deepLink!.isNotEmpty) {
+      return deepLink!;
+    }
+    if (pushKind == PushNotificationKind.rideBookingReminder) {
+      return currentRole == UserRole.driver ? '/driver/home' : '/customer/home';
+    }
+    if (type.isRideEvent || rideId != null) {
+      return '/ride-detail';
+    }
+    return currentRole == UserRole.driver
+        ? '/driver/notifications'
+        : '/customer/notifications';
   }
 }

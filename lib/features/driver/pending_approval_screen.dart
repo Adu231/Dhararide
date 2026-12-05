@@ -30,7 +30,7 @@ class PendingApprovalScreen extends ConsumerWidget {
 
     return ResponsiveContainer(
       child: Scaffold(
-        backgroundColor: BrandConfig.backgroundWhite,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -43,13 +43,21 @@ class PendingApprovalScreen extends ConsumerWidget {
                 Text(
                   strings.verificationPending,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: BrandConfig.textPrimaryBlack),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: context.textPrimaryAdaptive,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   strings.verificationPendingDesc,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13, color: BrandConfig.textSecondary, height: 1.45),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.textSecondaryAdaptive,
+                    height: 1.45,
+                  ),
                 ),
                 const SizedBox(height: 24),
 
@@ -58,9 +66,9 @@ class PendingApprovalScreen extends ConsumerWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: BrandConfig.surfaceLight,
+                    color: context.surfaceAdaptive,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.borderAdaptive),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,8 +108,8 @@ class PendingApprovalScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text('🛺 Auto Number: $autoNumber', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      Text('📱 Mobile: +91 $phone', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                      Text('🛺 Auto Number: $autoNumber', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive)),
+                      Text('📱 Mobile: +91 $phone', style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive)),
                       const Divider(height: 20),
 
                       // Document Checklist

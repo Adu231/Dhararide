@@ -11,8 +11,11 @@ import {
   Menu,
   MessageSquareWarning,
   Navigation,
+  Send,
   Settings,
   ShieldCheck,
+  Smartphone,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -26,7 +29,10 @@ const navItems = [
   { to: '/rides', label: 'Rides', icon: Navigation },
   { to: '/support', label: 'Feedback & Support', icon: MessageSquareWarning },
   { to: '/backup-reports', label: 'Data Backup & Reports', icon: Database },
+  { to: '/app-updates', label: 'App Update Management', icon: Smartphone },
+  { to: '/notification-management', label: 'Notification Management', icon: Send },
   { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/account-settings', label: 'Account Settings', icon: UserCog },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

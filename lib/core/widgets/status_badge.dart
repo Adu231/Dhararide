@@ -16,7 +16,6 @@ class StatusBadge extends StatelessWidget {
 
   factory StatusBadge.fromRideStatus(RideStatus status) {
     Color bg;
-    Color fg = Colors.white;
     switch (status) {
       case RideStatus.searching:
         bg = AppColors.warning;
@@ -36,22 +35,29 @@ class StatusBadge extends StatelessWidget {
         bg = AppColors.error;
         break;
     }
-    return StatusBadge(label: status.label, color: bg, textColor: fg);
+    return StatusBadge(label: status.label, color: bg);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final resolvedTextColor = textColor ??
+        (isDark ? (Color.lerp(color, Colors.white, 0.45) ?? color) : color);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: color.withOpacity(isDark ? 0.22 : 0.14),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.4), width: 1),
+        border: Border.all(
+          color: color.withOpacity(isDark ? 0.55 : 0.4),
+          width: 1,
+        ),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: textColor ?? color,
+          color: resolvedTextColor,
           fontSize: 12,
           fontWeight: FontWeight.bold,
         ),

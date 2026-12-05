@@ -291,10 +291,10 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                         child: Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: context.surfaceAdaptive,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: isLive ? BrandConfig.accentYellowDark : AppColors.border,
+                              color: isLive ? BrandConfig.accentYellowDark : context.borderAdaptive,
                               width: isLive ? 1.6 : 1,
                             ),
                             boxShadow: [
@@ -317,16 +317,16 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: AppColors.surface,
+                                          color: context.elevatedAdaptive,
                                           borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: AppColors.border),
+                                          border: Border.all(color: context.borderAdaptive),
                                         ),
                                         child: Text(
                                           ride.id,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 11.5,
-                                            color: AppColors.textSecondary,
+                                            color: context.textSecondaryAdaptive,
                                           ),
                                         ),
                                       ),
@@ -345,19 +345,26 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                               // Passenger info (driver only sees customer details for assigned rides)
                               Row(
                                 children: [
-                                  const Icon(Icons.person_pin, size: 16, color: BrandConfig.textPrimaryBlack),
+                                  Icon(Icons.person_pin, size: 16, color: context.textPrimaryAdaptive),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    '${isMr ? 'प्रवासी: ' : 'Passenger: '}${ride.customerName}',
-                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                  Expanded(
+                                    child: Text(
+                                      '${isMr ? 'प्रवासी: ' : 'Passenger: '}${ride.customerName}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        color: context.textPrimaryAdaptive,
+                                      ),
+                                    ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   Text(
                                     '₹$fare',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
-                                      color: BrandConfig.textPrimaryBlack,
+                                      color: context.textPrimaryAdaptive,
                                     ),
                                   ),
                                 ],
@@ -465,10 +472,10 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellow : Colors.white,
+          color: isSelected ? BrandConfig.accentYellow : context.surfaceAdaptive,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+            color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
             width: isSelected ? 1.4 : 1,
           ),
         ),
@@ -477,7 +484,7 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: BrandConfig.textPrimaryBlack,
+            color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
           ),
         ),
       ),

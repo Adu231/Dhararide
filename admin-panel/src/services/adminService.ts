@@ -19,6 +19,14 @@ export interface AdminLoginResponse {
   token?: string;
 }
 
+export interface TwoFactorChallengeResponse {
+  challengeToken: string;
+  maskedPhone: string;
+  otpExpiresInSeconds: number;
+  maxAttempts: number;
+  mode: 'live_backend' | 'development_demo';
+}
+
 export const adminService = {
   async login(phoneOrEmail: string, credential: string): Promise<AdminLoginResponse> {
     if (isLiveBackendConfigured()) {
@@ -41,6 +49,101 @@ export const adminService = {
     );
     if (!admin || credential.trim().length < 4) {
       throw new Error('Invalid Admin credentials. Demo: phone 9999900000 or admin@dharride.in with OTP/PIN 1234.');
+    }
+    const token = `demo_admin_session_${Date.now()}`;
+    setInMemoryToken(token);
+    return { admin, token };
+  },
+
+  /**
+   * Step 1 of mandatory 2FA Admin login: verify identifier & password and
+   * request an SMS OTP challenge from the backend.
+   */
+  async requestLoginChallenge(
+    phoneOrEmail: string,
+    password: string
+  ): Promise<TwoFactorChallengeResponse> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<TwoFactorChallengeResponse>('/api/admin/auth/login-step1', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: phoneOrEmail, password }),
+      });
+    }
+
+    await new Promise((r) => setTimeout(r, 300));
+    const clean = phoneOrEmail.trim().toLowerCase();
+    const admin = mockStore.users.find(
+      (u) => u.role === 'admin' && (u.phone === clean || u.email?.toLowerCase() === clean)
+    );
+    if (!admin || password.trim().length < 4) {
+      throw new Error(
+        'Invalid Admin credentials. Demo: 9999900000 or admin@dharride.in with password/PIN (min 4 chars).'
+      );
+    }
+    const maskedPhone = `+91 ${admin.phone.slice(0, 2)}••••${admin.phone.slice(-4)}`;
+    return {
+      challengeToken: `dev_challenge_${Date.now()}`,
+      maskedPhone,
+      otpExpiresInSeconds: 300,
+      maxAttempts: 3,
+      mode: 'development_demo',
+    };
+  },
+
+  /**
+   * Step 2 of mandatory 2FA Admin login: verify SMS OTP on the backend.
+   * Never generates or validates fake OTPs in frontend code.
+   */
+  async verifyLoginOtp(
+    challengeToken: string,
+    otp: string
+  ): Promise<AdminLoginResponse> {
+    if (!isLiveBackendConfigured()) {
+      throw new Error(
+        'SMS OTP verification requires a live backend and SMS gateway. No fake OTP verification is performed in frontend mode.'
+      );
+    }
+    const res = await apiRequest<AdminLoginResponse>('/api/admin/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeToken, otp }),
+    });
+    if (res.admin.role !== 'admin') {
+      throw new Error('Access denied: Admin privileges required.');
+    }
+    if (res.token) setInMemoryToken(res.token);
+    return res;
+  },
+
+  /**
+   * Resend SMS OTP for an active 2FA login challenge.
+   */
+  async resendLoginOtp(challengeToken: string): Promise<void> {
+    if (!isLiveBackendConfigured()) {
+      throw new Error(
+        'Resending SMS OTP requires backend and SMS gateway integration.'
+      );
+    }
+    await apiRequest('/api/admin/auth/resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeToken }),
+    });
+  },
+
+  /**
+   * Development-only preview helper when no backend is configured.
+   */
+  async completeDevelopmentDemoLogin(
+    phoneOrEmail: string
+  ): Promise<AdminLoginResponse> {
+    if (isLiveBackendConfigured()) {
+      throw new Error('Development demo bypass is disabled when live backend is active.');
+    }
+    const clean = phoneOrEmail.trim().toLowerCase();
+    const admin = mockStore.users.find(
+      (u) => u.role === 'admin' && (u.phone === clean || u.email?.toLowerCase() === clean)
+    );
+    if (!admin) {
+      throw new Error('Demo Admin account not found.');
     }
     const token = `demo_admin_session_${Date.now()}`;
     setInMemoryToken(token);

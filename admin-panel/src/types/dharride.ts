@@ -200,3 +200,52 @@ export interface BackupAuditLog {
   details: string;
 }
 
+export type AppUpdateType = 'mandatory' | 'optional';
+
+export interface AppUpdateConfig {
+  latestVersionName: string;
+  latestVersionCode: number;
+  minSupportedVersionCode: number;
+  updateType: AppUpdateType;
+  title: string;
+  description: string;
+  releaseNotes: string;
+  enabled: boolean;
+  updatedAt: string;
+  source: 'local_preview' | 'backend';
+}
+
+export type PushTargetAudience =
+  | 'all_users'
+  | 'customers'
+  | 'drivers'
+  | 'specific_user';
+
+export type PushNotificationType =
+  | 'general_announcement'
+  | 'ride_booking_reminder'
+  | 'important_notice'
+  | 'service_update'
+  | 'promotional'
+  | 'maintenance_alert'
+  | 'custom';
+
+export type PushNotificationStatus =
+  | 'draft'
+  | 'scheduled'
+  | 'published_preview';
+
+export interface AdminPushNotificationRecord {
+  id: string;
+  title: string;
+  message: string;
+  notificationType: PushNotificationType;
+  targetAudience: PushTargetAudience;
+  specificUserQuery?: string;
+  deepLink?: string;
+  scheduleMode: 'send_now' | 'schedule';
+  scheduledFor?: string;
+  createdAt: string;
+  status: PushNotificationStatus;
+}
+
