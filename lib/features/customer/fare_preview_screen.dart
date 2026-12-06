@@ -7,6 +7,7 @@ import '../../core/services/fare_calculation_service.dart';
 import '../../core/services/local_notification_service.dart';
 import '../../core/services/routing_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/dharashiv_map_widget.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/models/driver_model.dart';
@@ -74,6 +75,55 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please log in to book a ride.')),
+      );
+      return;
+    }
+
+    final existingActive =
+        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(user.id);
+    if (existingActive != null &&
+        existingActive.status != RideStatus.rideCompleted &&
+        existingActive.status != RideStatus.cancelled) {
+      final isMr = ref.read(stringsProvider).isMr;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            isMr ? 'सक्रिय प्रवास सुरू आहे' : 'Active Ride in Progress',
+          ),
+          content: Text(
+            isMr
+                ? 'तुमचा ${existingActive.id} हा प्रवास आधीपासून सुरू आहे. नवीन रिक्षा बुक करण्यापूर्वी कृपया हा प्रवास पूर्ण करा किंवा रद्द करा.'
+                : 'You already have an active ride (${existingActive.id}). Please complete or cancel it before booking another ride.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await showCancelRideDialog(
+                  context: context,
+                  ref: ref,
+                  ride: existingActive,
+                  fallbackRole: UserRole.customer,
+                );
+              },
+              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+              child: Text(isMr ? 'प्रवास रद्द करा' : 'Cancel Ride'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                ref.read(rideRepositoryProvider.notifier).selectActiveRide(existingActive);
+                context.go('/customer/active-ride');
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BrandConfig.accentYellow,
+                foregroundColor: BrandConfig.textPrimaryBlack,
+              ),
+              child: Text(isMr ? 'प्रवास पहा / पूर्ण करा' : 'View / Complete'),
+            ),
+          ],
+        ),
       );
       return;
     }

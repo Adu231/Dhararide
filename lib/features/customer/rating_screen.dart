@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
+import '../../data/models/ride_rating_model.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
 
@@ -17,7 +18,7 @@ class RatingScreen extends ConsumerStatefulWidget {
 }
 
 class _RatingScreenState extends ConsumerState<RatingScreen> {
-  int _selectedRating = 5;
+  int _selectedRating = 0;
   final _commentController = TextEditingController();
   final List<String> _feedbackTags = [
     'Polite Driver',
@@ -29,13 +30,26 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
   final Set<String> _selectedTags = {'Polite Driver', 'Safe Driving'};
 
   void _submitRating() {
+    if (_selectedRating < 1) return;
     final activeRide = ref.read(rideRepositoryProvider).activeRide;
+    final user = ref.read(currentUserProvider);
     if (activeRide != null) {
       ref.read(rideRepositoryProvider.notifier).submitRating(
         activeRide.id,
         _selectedRating,
         _commentController.text.trim(),
+        customerId: user?.id,
       );
+    }
+    context.go('/customer/home');
+  }
+
+  void _skipRating() {
+    final activeRide = ref.read(rideRepositoryProvider).activeRide;
+    if (activeRide != null) {
+      ref
+          .read(rideRepositoryProvider.notifier)
+          .markRatingPromptDismissed(activeRide.id);
     }
     context.go('/customer/home');
   }
@@ -58,7 +72,7 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 20),
-            // Stars
+              // Stars
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(5, (index) {
@@ -72,6 +86,11 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
                   onPressed: () => setState(() => _selectedRating = starValue),
                 );
               }),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              RideRatingModel.labelForStars(_selectedRating, isMr: strings.isMr),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
             ),
             const SizedBox(height: 20),
             // Tags
@@ -108,7 +127,12 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             const SizedBox(height: 32),
             PrimaryButton(
               text: strings.submit,
-              onClick: _submitRating,
+              onClick: _selectedRating >= 1 ? _submitRating : null,
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _skipRating,
+              child: Text(strings.isMr ? 'नंतर करू' : 'Maybe Later'),
             ),
           ],
         ),

@@ -271,61 +271,6 @@ class DriverProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // 3. Earnings & Direct Payout Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.surfaceAdaptive,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: context.borderAdaptive),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.account_balance_wallet_outlined, size: 20, color: AppColors.success),
-                      const SizedBox(width: 8),
-                      Text(
-                        isMr ? 'थेट बँक / UPI पेमेंट' : 'Direct Bank / UPI Payments',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildDetailRow(
-                    isMr ? 'चालक UPI आयडी' : 'Driver UPI ID',
-                    driver.upiId.isNotEmpty ? driver.upiId : 'ramesh.shinde@ybl',
-                    icon: Icons.qr_code_2,
-                  ),
-                  const Divider(height: 16),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE8F8EE),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.shield_outlined, size: 16, color: Color(0xFF2E7D32)),
-                    ),
-                    title: Text(
-                      isMr ? '०% कमिशन धोरण हमी' : '0% Platform Commission Guarantee',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-                    ),
-                    subtitle: Text(
-                      isMr
-                          ? 'DharRide वर कोणतेही मध्यस्थ किंवा कमिशन शुल्क नाही. प्रवाशांकडून मिळणारे १००% भाडे थेट चालकाचे असते.'
-                          : '100% of customer fare goes directly to you. Zero cuts, zero commissions.',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // 4. Language Selector Card
             Container(
               padding: const EdgeInsets.all(16),
@@ -396,18 +341,6 @@ class DriverProfileScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.notifications_outlined, size: 20, color: context.textPrimaryAdaptive),
-                      title: Text(
-                        isMr ? 'सूचना सेटिंग्ज' : 'Notification Settings',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
-                      ),
-                      trailing: Icon(Icons.chevron_right, size: 20, color: context.textMutedAdaptive),
-                      onTap: () => context.push('/notifications/settings'),
-                    ),
-                    const Divider(height: 12),
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,

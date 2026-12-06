@@ -117,60 +117,6 @@ class CustomerProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Saved Locations Card (Quick 1-Tap Booking)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: surfaceColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: borderColor),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.bookmark_outline_rounded, size: 18, color: onSurface),
-                      const SizedBox(width: 8),
-                      Text(
-                        isMr ? 'जतन केलेली ठिकाणे (Saved Locations)' : 'Saved Locations',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          color: onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildSavedLocationTile(
-                    context: context,
-                    icon: Icons.home_outlined,
-                    title: isMr ? 'घर (Home)' : 'Home',
-                    address: DemoData.popularPlaces[0].nameEn,
-                    onTap: () => context.go('/customer/home'),
-                  ),
-                  const Divider(height: 12),
-                  _buildSavedLocationTile(
-                    context: context,
-                    icon: Icons.work_outline,
-                    title: isMr ? 'कार्यालय / कॉलेज (Work)' : 'Work / College',
-                    address: DemoData.popularPlaces[2].nameEn,
-                    onTap: () => context.go('/customer/home'),
-                  ),
-                  const Divider(height: 12),
-                  _buildSavedLocationTile(
-                    context: context,
-                    icon: Icons.train_outlined,
-                    title: isMr ? 'रेल्वे स्टेशन (Station)' : 'Railway Station',
-                    address: DemoData.popularPlaces[1].nameEn,
-                    onTap: () => context.go('/customer/home'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // Language Selector Card
             Container(
               padding: const EdgeInsets.all(16),
@@ -225,58 +171,6 @@ class CustomerProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Become a Driver Opportunity Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: BrandConfig.accentYellowLight,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: BrandConfig.accentYellowDark),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const AutoRickshawIcon(size: 28, badgeColor: BrandConfig.accentYellow),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          strings.becomeDriver,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BrandConfig.textPrimaryBlack),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    strings.becomeDriverSubtitle,
-                    style: const TextStyle(fontSize: 12, color: BrandConfig.textSecondary, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: BrandConfig.textPrimaryBlack,
-                        foregroundColor: BrandConfig.accentYellow,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () => context.push('/register'),
-                      icon: const Icon(Icons.drive_eta, size: 18),
-                      label: Text(
-                        strings.applyAsDriver,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // Payment Methods & 0% Commission Policy Card
             Container(
               padding: const EdgeInsets.all(16),
@@ -320,18 +214,6 @@ class CustomerProfileScreen extends ConsumerWidget {
                           : '100% of the fare goes directly to the local auto driver. No hidden cuts.',
                       style: const TextStyle(fontSize: 11),
                     ),
-                  ),
-                  const Divider(height: 16),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.notifications_outlined, size: 20),
-                    title: Text(
-                      isMr ? 'सूचना सेटिंग्ज' : 'Notification Settings',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: () => context.push('/notifications/settings'),
                   ),
                   const Divider(height: 16),
                   ListTile(
@@ -395,56 +277,6 @@ class CustomerProfileScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSavedLocationTile({
-    required BuildContext context,
-    required IconData icon,
-    required String title,
-    required String address,
-    required VoidCallback onTap,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final onSurface = theme.colorScheme.onSurface;
-    final secondaryText =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
-    final mutedText = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
-
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: secondaryText),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: onSurface,
-                    ),
-                  ),
-                  Text(
-                    address,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: mutedText),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right, size: 18, color: mutedText),
           ],
         ),
       ),

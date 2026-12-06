@@ -6,6 +6,7 @@ import '../../core/brand/brand_config.dart';
 import '../../core/services/local_notification_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
@@ -83,49 +84,18 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
     super.dispose();
   }
 
-  void _confirmCancel() {
-    final strings = ref.read(stringsProvider);
-    final isMr = strings.isMr;
-
-    showDialog(
+  Future<void> _confirmCancel() async {
+    final activeRide = ref.read(rideRepositoryProvider).activeRide;
+    final selection = await showCancelRideDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          isMr ? 'सवारी रद्द करावी का?' : 'Cancel Auto Request?',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: Text(
-          isMr
-              ? 'आम्ही जवळच्या ड्रायव्हरचा शोध घेत आहोत. तरीही तुम्हाला रद्द करायचे आहे का?'
-              : 'We are currently connecting to nearby Dharashiv auto drivers. Are you sure you want to cancel?',
-          style: const TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              isMr ? 'नाही, थांबा' : 'Keep Searching',
-              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _mockAcceptTimer?.cancel();
-              ref.read(rideRepositoryProvider.notifier).cancelActiveRide('User cancelled while searching');
-              context.go('/customer/home');
-            },
-            child: Text(isMr ? 'होय, रद्द करा' : 'Yes, Cancel'),
-          ),
-        ],
-      ),
+      ref: ref,
+      ride: activeRide,
+      fallbackRole: UserRole.customer,
     );
+    if (selection != null && mounted) {
+      _mockAcceptTimer?.cancel();
+      context.go('/customer/home');
+    }
   }
 
   @override

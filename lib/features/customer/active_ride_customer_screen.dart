@@ -10,10 +10,13 @@ import '../../core/services/local_notification_service.dart';
 import '../../core/services/routing_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/dharashiv_map_widget.dart';
+import '../../core/widgets/rate_ride_dialog.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../core/widgets/ride_accepted_overlay.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/notification_model.dart';
 import '../../data/models/ride_model.dart';
@@ -31,13 +34,19 @@ class ActiveRideCustomerScreen extends ConsumerStatefulWidget {
 class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScreen> {
   final RoutingService _routingService = const RoutingService();
   bool _isOpeningMaps = false;
+  String? _promptedCompletedRideId;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final ride = ref.read(rideRepositoryProvider).activeRide;
+      final user = ref.read(currentUserProvider);
+      final repoState = ref.read(rideRepositoryProvider);
+      final ride = repoState.activeRide ??
+          ref
+              .read(rideRepositoryProvider.notifier)
+              .getActiveRideForCustomer(user?.id ?? DemoData.demoCustomer.id);
       if (ride != null &&
           ride.status == RideStatus.driverAccepted &&
           LocalNotificationService().markRideAcceptedOverlayShown(ride.id)) {
@@ -215,48 +224,16 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
     await locationService.openLocationInGoogleMaps(latitude: latitude, longitude: longitude);
   }
 
-  void _confirmCancelRide(RideModel ride) {
-    final strings = ref.read(stringsProvider);
-    final isMr = strings.isMr;
-
-    showDialog(
+  Future<void> _confirmCancelRide(RideModel ride) async {
+    final selection = await showCancelRideDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          isMr ? 'सवारी रद्द करावी का?' : 'Cancel Active Ride?',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: Text(
-          isMr
-              ? 'तुम्हाला खात्री आहे की तुम्हाला ही सक्रिय सवारी रद्द करायची आहे?'
-              : 'Are you sure you want to cancel this booking? The assigned driver will be notified.',
-          style: const TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              isMr ? 'नाही' : 'Keep Ride',
-              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(rideRepositoryProvider.notifier).cancelActiveRide('Customer cancelled');
-              context.go('/customer/home');
-            },
-            child: Text(isMr ? 'होय, रद्द करा' : 'Yes, Cancel'),
-          ),
-        ],
-      ),
+      ref: ref,
+      ride: ride,
+      fallbackRole: UserRole.customer,
     );
+    if (selection != null && mounted) {
+      context.go('/customer/home');
+    }
   }
 
   @override
@@ -264,7 +241,10 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
     final user = ref.watch(currentUserProvider);
-    final activeRide = ref.watch(rideRepositoryProvider).activeRide;
+    final repoState = ref.watch(rideRepositoryProvider);
+    final customerId = user?.id ?? repoState.activeRide?.customerId ?? DemoData.demoCustomer.id;
+    final activeRide = repoState.activeRide ??
+        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
     final allDrivers = ref.watch(driverRepositoryProvider);
 
     final isCustomerOwner = user == null || activeRide?.customerId == user.id;
@@ -327,6 +307,18 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
     final isRideCompleted = activeRide.status == RideStatus.rideCompleted;
     final isRideCancelled = activeRide.status == RideStatus.cancelled;
     final isRideStarted = activeRide.status == RideStatus.rideStarted;
+
+    // Automatically prompt Customer to rate only once after ride completion
+    if (isRideCompleted &&
+        activeRide.ratingGiven == null &&
+        !activeRide.ratingPromptDismissed &&
+        _promptedCompletedRideId != activeRide.id) {
+      _promptedCompletedRideId = activeRide.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showRateRideDialog(context: context, ref: ref, ride: activeRide);
+      });
+    }
 
     return ResponsiveContainer(
       appBar: AppBar(

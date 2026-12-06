@@ -114,6 +114,15 @@ export interface RideModel {
   transactionId?: string;
   passengerCount: number;
   cancelReason?: string;
+  cancelledByUserId?: string;
+  cancelledByRole?: 'customer' | 'driver';
+  cancelledByName?: string;
+  cancelledByPhone?: string;
+  cancellationReasonCode?: string;
+  cancellationReason?: string;
+  cancellationNote?: string;
+  cancelledAt?: string;
+  previousStatusBeforeCancel?: RideStatus;
   ratingGiven?: number;
   ratingComment?: string;
   createdAt: string;

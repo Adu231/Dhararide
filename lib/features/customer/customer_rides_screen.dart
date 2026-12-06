@@ -4,11 +4,13 @@ import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
+import '../../core/widgets/rate_ride_dialog.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/ride_model.dart';
+import '../../data/models/ride_rating_model.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
 
@@ -28,7 +30,8 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
     final isMr = strings.isMr;
     final user = ref.watch(currentUserProvider);
     final customerId = user?.id ?? DemoData.demoCustomer.id;
-    final rideRepo = ref.watch(rideRepositoryProvider.notifier);
+    ref.watch(rideRepositoryProvider);
+    final rideRepo = ref.read(rideRepositoryProvider.notifier);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final surfaceColor = theme.colorScheme.surface;
@@ -40,7 +43,6 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
 
     // Isolate rides specifically to this authenticated customer
     final allCustomerRides = rideRepo.getRidesForCustomer(customerId);
-    final activeRide = rideRepo.getActiveRideForCustomer(customerId);
 
     // Apply status filter
     List<RideModel> displayedRides;
@@ -59,61 +61,6 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
       ),
       child: Column(
         children: [
-          // Active Ride Banner if customer has an ongoing ride
-          if (activeRide != null &&
-              activeRide.status != RideStatus.rideCompleted &&
-              activeRide.status != RideStatus.cancelled) ...[
-            Container(
-              margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: BrandConfig.textPrimaryBlack,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  const AutoRickshawIcon(size: 26),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isMr ? 'चालू प्रवास (Active Ride)' : 'Ongoing Active Ride',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        Text(
-                          '${activeRide.pickup.placeName} → ${activeRide.destination.placeName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Color(0xFFDDDDDD), fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: BrandConfig.accentYellow,
-                      foregroundColor: BrandConfig.textPrimaryBlack,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      visualDensity: VisualDensity.compact,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    onPressed: () => context.push('/customer/active-ride'),
-                    child: Text(
-                      isMr ? 'थेट पहा' : 'Track',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
           // Filter Chips (All / Completed / Cancelled)
           if (allCustomerRides.isNotEmpty)
             Padding(
@@ -201,6 +148,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                       return InkWell(
                         onTap: () {
                           if (isLive) {
+                            ref.read(rideRepositoryProvider.notifier).selectActiveRide(ride);
                             context.push('/customer/active-ride');
                           } else {
                             context.push('/ride-detail', extra: ride);
@@ -374,6 +322,152 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                                   ),
                                 ],
                               ),
+                              if (isLive) ...[
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: BrandConfig.accentYellow,
+                                      foregroundColor: BrandConfig.textPrimaryBlack,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                        horizontal: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      ref
+                                          .read(rideRepositoryProvider.notifier)
+                                          .selectActiveRide(ride);
+                                      context.push('/customer/active-ride');
+                                    },
+                                    icon: const Icon(Icons.my_location_rounded, size: 17),
+                                    label: Text(
+                                      isMr ? 'प्रवास ट्रॅक करा' : 'Track',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (ride.status == RideStatus.rideCompleted) ...[
+                                const SizedBox(height: 12),
+                                if (ride.ratingGiven == null)
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: BrandConfig.accentYellow
+                                            .withValues(alpha: isDark ? 0.16 : 0.22),
+                                        foregroundColor: isDark
+                                            ? BrandConfig.accentYellow
+                                            : BrandConfig.textPrimaryBlack,
+                                        side: const BorderSide(
+                                          color: BrandConfig.accentYellowDark,
+                                          width: 1.2,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 9,
+                                          horizontal: 14,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                      onPressed: () => showRateRideDialog(
+                                        context: context,
+                                        ref: ref,
+                                        ride: ride,
+                                      ),
+                                      icon: const Icon(Icons.star_rounded, size: 18),
+                                      label: Text(
+                                        isMr ? 'ही राइड रेट करा' : 'Rate This Ride',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppColors.darkSurfaceElevated
+                                          : AppColors.surface,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: borderColor),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            ...List.generate(
+                                              5,
+                                              (i) => Icon(
+                                                i < (ride.ratingGiven ?? 0)
+                                                    ? Icons.star_rounded
+                                                    : Icons.star_outline_rounded,
+                                                size: 16,
+                                                color: i < (ride.ratingGiven ?? 0)
+                                                    ? BrandConfig.accentYellow
+                                                    : mutedText,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              RideRatingModel.labelForStars(
+                                                ride.ratingGiven ?? 0,
+                                                isMr: isMr,
+                                              ),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                                color: onSurface,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            if (ride.ratingCreatedAt != null &&
+                                                ride.ratingCreatedAt!.length >= 10)
+                                              Text(
+                                                ride.ratingCreatedAt!.substring(0, 10),
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: mutedText,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        if (ride.ratingComment != null &&
+                                            ride.ratingComment!.trim().isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '"${ride.ratingComment!}"',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontStyle: FontStyle.italic,
+                                              color: secondaryText,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ],
                           ),
                         ),

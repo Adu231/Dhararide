@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/services/local_notification_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../core/widgets/status_badge.dart';
@@ -294,6 +295,39 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 text: 'Return to Dashboard',
                 icon: Icons.dashboard,
                 onClick: () => context.go('/driver/home'),
+              ),
+            ],
+            if (activeRide.status != RideStatus.rideCompleted &&
+                activeRide.status != RideStatus.cancelled) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () async {
+                    final selection = await showCancelRideDialog(
+                      context: context,
+                      ref: ref,
+                      ride: activeRide,
+                      fallbackRole: UserRole.driver,
+                    );
+                    if (selection != null && context.mounted) {
+                      context.go('/driver/home');
+                    }
+                  },
+                  icon: const Icon(Icons.cancel_outlined, size: 18),
+                  label: Text(
+                    strings.isMr ? 'राइड रद्द करा' : 'Cancel Ride',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ],
             const SizedBox(height: 16),

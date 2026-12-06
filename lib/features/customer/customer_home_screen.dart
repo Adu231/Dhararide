@@ -14,12 +14,15 @@ import '../../core/services/place_search_service.dart';
 import '../../core/services/routing_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/dharashiv_map_widget.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/models/driver_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/location_model.dart';
+import '../../data/models/ride_model.dart';
 import '../../data/repositories/driver_repository.dart';
+import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
 
 class CustomerHomeScreen extends ConsumerStatefulWidget {
@@ -84,6 +87,17 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   Future<void> _proceedToBooking() async {
     if (_isSubmitting) return;
 
+    final user = ref.read(currentUserProvider);
+    final customerId = user?.id ?? DemoData.demoCustomer.id;
+    final activeRide =
+        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    if (activeRide != null &&
+        activeRide.status != RideStatus.rideCompleted &&
+        activeRide.status != RideStatus.cancelled) {
+      _showActiveRideBlockedDialog(activeRide);
+      return;
+    }
+
     if (_pickup.id == _destination.id &&
         _pickup.latitude == _destination.latitude &&
         _pickup.longitude == _destination.longitude) {
@@ -113,6 +127,159 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         setState(() => _isSubmitting = false);
       }
     }
+  }
+
+  Future<void> _showActiveRideBlockedDialog(RideModel activeRide) async {
+    final isMr = ref.read(stringsProvider).isMr;
+    final customerId = ref.read(currentUserProvider)?.id ?? DemoData.demoCustomer.id;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          isMr ? 'सक्रिय प्रवास सुरू आहे' : 'Active Ride in Progress',
+        ),
+        content: Text(
+          isMr
+              ? 'तुमचा ${activeRide.id} हा प्रवास आधीपासून सुरू आहे. एकाच वेळी अनेक रिक्षा बुक करता येत नाहीत. नवीन प्रवास बुक करण्यापूर्वी कृपया हा प्रवास पूर्ण करा किंवा रद्द करा.'
+              : 'You already have an active ride (${activeRide.id}). You cannot book multiple rides at the same time. Please complete or cancel your current ride first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await showCancelRideDialog(
+                context: context,
+                ref: ref,
+                ride: activeRide,
+                fallbackRole: UserRole.customer,
+              );
+            },
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: Text(isMr ? 'प्रवास रद्द करा' : 'Cancel Ride'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ref.read(rideRepositoryProvider.notifier).selectActiveRide(activeRide);
+              context.push('/customer/active-ride');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BrandConfig.accentYellow,
+              foregroundColor: BrandConfig.textPrimaryBlack,
+            ),
+            child: Text(isMr ? 'प्रवास पहा / पूर्ण करा' : 'Complete / Track'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveRideBlockedCard(RideModel activeRide, bool isMr) {
+    final isDark = context.isDarkMode;
+    final customerId = ref.read(currentUserProvider)?.id ?? DemoData.demoCustomer.id;
+    final cardBg = isDark ? AppColors.darkSurfaceElevated : const Color(0xFFFFF8E1);
+    final borderColor = isDark
+        ? BrandConfig.accentYellow.withValues(alpha: 0.65)
+        : BrandConfig.accentYellowDark;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.info_rounded,
+                color: BrandConfig.accentYellowDark,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isMr
+                      ? 'सक्रिय प्रवास सुरू आहे (${activeRide.id})'
+                      : 'Active Ride in Progress (${activeRide.id})',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: context.textPrimaryAdaptive,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isMr
+                ? 'नवीन रिक्षा बुक करण्यापूर्वी कृपया सुरू असलेला प्रवास पूर्ण करा किंवा रद्द करा.'
+                : 'Complete or cancel your current ride before booking another ride.',
+            style: TextStyle(
+              fontSize: 12,
+              color: context.textSecondaryAdaptive,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () async {
+                    await showCancelRideDialog(
+                      context: context,
+                      ref: ref,
+                      ride: activeRide,
+                      fallbackRole: UserRole.customer,
+                    );
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  label: Text(
+                    isMr ? 'रद्द करा' : 'Cancel Ride',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: BrandConfig.accentYellow,
+                    foregroundColor: BrandConfig.textPrimaryBlack,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () {
+                    ref.read(rideRepositoryProvider.notifier).selectActiveRide(activeRide);
+                    context.push('/customer/active-ride');
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 17),
+                  label: Text(
+                    isMr ? 'पूर्ण / ट्रॅक करा' : 'Complete / Track',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   void _recenterMap() async {
@@ -328,6 +495,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final allDrivers = ref.watch(driverRepositoryProvider);
     final locationState = ref.watch(locationProvider);
     final fareService = ref.watch(fareCalculationServiceProvider);
+    ref.watch(rideRepositoryProvider);
+    final customerId = user?.id ?? DemoData.demoCustomer.id;
+    final activeRide =
+        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    final hasActiveRide = activeRide != null &&
+        activeRide.status != RideStatus.rideCompleted &&
+        activeRide.status != RideStatus.cancelled;
 
     final pickupLatLng = LatLng(_pickup.latitude, _pickup.longitude);
     final destLatLng = LatLng(_destination.latitude, _destination.longitude);
@@ -962,43 +1136,46 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Yellow Primary Action: Book Auto Button with validation & duplicate protection
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: BrandConfig.accentYellow,
-                        foregroundColor: BrandConfig.textPrimaryBlack,
-                        elevation: 1,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    // Yellow Primary Action: Book Auto Button (blocked if customer already has an active ride)
+                    if (hasActiveRide)
+                      _buildActiveRideBlockedCard(activeRide, isMr)
+                    else
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: BrandConfig.accentYellow,
+                          foregroundColor: BrandConfig.textPrimaryBlack,
+                          elevation: 1,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
-                      ),
-                      onPressed: _isSubmitting ? null : _proceedToBooking,
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              height: 22,
-                              width: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: BrandConfig.textPrimaryBlack,
-                              ),
-                            )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.electric_rickshaw, size: 22, color: BrandConfig.textPrimaryBlack),
-                                const SizedBox(width: 8),
-                                Text(
-                                  strings.bookAuto,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                    color: BrandConfig.textPrimaryBlack,
-                                  ),
+                        onPressed: _isSubmitting ? null : _proceedToBooking,
+                        child: _isSubmitting
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: BrandConfig.textPrimaryBlack,
                                 ),
-                              ],
-                            ),
-                    ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.electric_rickshaw, size: 22, color: BrandConfig.textPrimaryBlack),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    strings.bookAuto,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      color: BrandConfig.textPrimaryBlack,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
                     const SizedBox(height: 20),
 
                     // Recently Visited Places Section (Replaced Popular Places as requested)

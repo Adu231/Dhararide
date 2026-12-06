@@ -9,6 +9,7 @@ import '../../core/widgets/status_badge.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/ride_model.dart';
+import '../../data/models/ride_rating_model.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
 
@@ -282,6 +283,7 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                       return InkWell(
                         onTap: () {
                           if (isLive) {
+                            ref.read(rideRepositoryProvider.notifier).selectActiveRide(ride);
                             context.push('/driver/active-ride');
                           } else {
                             context.push('/ride-detail', extra: ride);
@@ -452,6 +454,72 @@ class _DriverRidesScreenState extends ConsumerState<DriverRidesScreen> {
                                   ],
                                 ),
                               ),
+                              if (ride.status == RideStatus.rideCompleted &&
+                                  ride.ratingGiven != null) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: context.elevatedAdaptive,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: context.borderAdaptive,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          ...List.generate(
+                                            5,
+                                            (i) => Icon(
+                                              i < (ride.ratingGiven ?? 0)
+                                                  ? Icons.star_rounded
+                                                  : Icons.star_outline_rounded,
+                                              size: 15,
+                                              color: i < (ride.ratingGiven ?? 0)
+                                                  ? BrandConfig.accentYellow
+                                                  : context.textMutedAdaptive,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '${ride.ratingGiven}/5 • ${RideRatingModel.labelForStars(ride.ratingGiven ?? 0, isMr: isMr)}',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11.5,
+                                              color: context.textPrimaryAdaptive,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (ride.ratingComment != null &&
+                                          ride.ratingComment!
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '"${ride.ratingComment!}"',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontStyle: FontStyle.italic,
+                                            color:
+                                                context.textSecondaryAdaptive,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

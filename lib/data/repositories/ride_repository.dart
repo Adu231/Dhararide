@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/enums.dart';
 import '../models/location_model.dart';
 import '../models/ride_model.dart';
+import '../models/ride_rating_model.dart';
 import '../models/user_model.dart';
 import '../models/driver_model.dart';
 import '../demo/demo_data.dart';
@@ -9,25 +10,31 @@ import '../demo/demo_data.dart';
 class RideRepositoryState {
   final List<RideModel> rides;
   final RideModel? activeRide;
+  final List<RideRatingModel> ratings;
 
   const RideRepositoryState({
     required this.rides,
     this.activeRide,
+    this.ratings = const [],
   });
 
   RideRepositoryState copyWith({
     List<RideModel>? rides,
     RideModel? activeRide,
     bool clearActiveRide = false,
+    List<RideRatingModel>? ratings,
   }) {
     return RideRepositoryState(
       rides: rides ?? this.rides,
       activeRide: clearActiveRide ? null : (activeRide ?? this.activeRide),
+      ratings: ratings ?? this.ratings,
     );
   }
 }
 
 class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
+  int _rideSeq = 0;
+
   @override
   RideRepositoryState build() {
     return RideRepositoryState(rides: DemoData.initialRides, activeRide: null);
@@ -45,20 +52,43 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     return state.rides.where((r) => r.driverId == driverId).toList();
   }
 
-  /// Returns active ride for customer if they own it.
+  /// Sets the given [ride] as the active ride in state.
+  void selectActiveRide(RideModel ride) {
+    state = state.copyWith(activeRide: ride);
+  }
+
+  /// Returns active ride for customer if they own it, falling back to any
+  /// ongoing ride in [state.rides] for that customer.
   RideModel? getActiveRideForCustomer(String customerId) {
     final active = state.activeRide;
     if (active != null && active.customerId == customerId) {
       return active;
     }
+    if (customerId.isEmpty) return null;
+    for (final r in state.rides) {
+      if (r.customerId == customerId &&
+          r.status != RideStatus.rideCompleted &&
+          r.status != RideStatus.cancelled) {
+        return r;
+      }
+    }
     return null;
   }
 
-  /// Returns active ride for driver if assigned to them.
+  /// Returns active ride for driver if assigned to them, falling back to any
+  /// ongoing ride in [state.rides] for that driver.
   RideModel? getActiveRideForDriver(String driverId) {
     final active = state.activeRide;
     if (active != null && active.driverId == driverId) {
       return active;
+    }
+    if (driverId.isEmpty) return null;
+    for (final r in state.rides) {
+      if (r.driverId == driverId &&
+          r.status != RideStatus.rideCompleted &&
+          r.status != RideStatus.cancelled) {
+        return r;
+      }
     }
     return null;
   }
@@ -125,7 +155,16 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     PaymentMethod paymentMethod = PaymentMethod.cash,
     int passengerCount = 1,
   }) {
-    final newId = 'RIDE-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final existingActive = getActiveRideForCustomer(customer.id);
+    if (existingActive != null &&
+        existingActive.status != RideStatus.rideCompleted &&
+        existingActive.status != RideStatus.cancelled) {
+      state = state.copyWith(activeRide: existingActive);
+      return existingActive;
+    }
+
+    _rideSeq++;
+    final newId = 'RIDE-${(DateTime.now().millisecondsSinceEpoch + _rideSeq) % 10000}';
     final newRide = RideModel(
       id: newId,
       customerId: customer.id,
@@ -196,35 +235,151 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     updateRideStatus(RideStatus.rideCompleted, driverId: driverId);
   }
 
-  void cancelActiveRide(String reason, {String? userId, UserRole? role}) {
+  bool cancelActiveRide(
+    String reason, {
+    String? userId,
+    UserRole? role,
+    String? userName,
+    String? userPhone,
+    String? reasonCode,
+    String? note,
+  }) {
     final active = state.activeRide;
-    if (active != null) {
-      if (role == UserRole.customer && userId != null && active.customerId != userId) {
-        return; // Unauthorized: cannot cancel another customer's ride
-      }
-      if (role == UserRole.driver && userId != null && active.driverId != null && active.driverId != userId) {
-        return; // Unauthorized: cannot cancel another driver's ride
-      }
-      final updated = active.copyWith(
-        status: RideStatus.cancelled,
-        cancelReason: reason,
-      );
-      _updateRide(updated);
+    if (active == null) return false;
+
+    // A completed or already cancelled ride cannot be cancelled again.
+    if (active.status == RideStatus.rideCompleted ||
+        active.status == RideStatus.cancelled) {
+      return false;
     }
+
+    // Cancellation reason is mandatory.
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) return false;
+
+    // Role & ownership verification.
+    if (role == UserRole.customer &&
+        userId != null &&
+        active.customerId != userId) {
+      return false; // Unauthorized: cannot cancel another customer's ride
+    }
+    if (role == UserRole.driver &&
+        userId != null &&
+        active.driverId != null &&
+        active.driverId != userId) {
+      return false; // Unauthorized: cannot cancel another driver's ride
+    }
+
+    final trimmedNote = note?.trim();
+    final effectiveNote =
+        (trimmedNote == null || trimmedNote.isEmpty) ? null : trimmedNote;
+    final displayReason = effectiveNote != null
+        ? '$trimmedReason ($effectiveNote)'
+        : trimmedReason;
+
+    final updated = active.copyWith(
+      status: RideStatus.cancelled,
+      previousStatusBeforeCancel: active.status,
+      cancelReason: displayReason,
+      cancellationReasonCode: reasonCode,
+      cancellationReason: trimmedReason,
+      cancellationNote: effectiveNote,
+      cancelledByUserId: userId,
+      cancelledByRole: role,
+      cancelledByName: userName,
+      cancelledByPhone: userPhone,
+      cancelledAt: DateTime.now().toIso8601String(),
+    );
+    _updateRide(updated);
+    return true;
   }
 
-  void submitRating(String rideId, int stars, String? comment) {
+  RideModel? getRideById(String rideId) {
+    if (state.activeRide?.id == rideId) return state.activeRide;
+    for (final r in state.rides) {
+      if (r.id == rideId) return r;
+    }
+    return null;
+  }
+
+  RideRatingModel? getRatingForRide(String rideId) {
+    for (final rating in state.ratings) {
+      if (rating.rideId == rideId) return rating;
+    }
+    return null;
+  }
+
+  void markRatingPromptDismissed(String rideId) {
+    final target = getRideById(rideId);
+    if (target == null || target.ratingPromptDismissed) return;
+    final updated = target.copyWith(ratingPromptDismissed: true);
+    final updatedList =
+        state.rides.map((r) => r.id == rideId ? updated : r).toList();
+    state = state.copyWith(
+      rides: updatedList,
+      activeRide: state.activeRide?.id == rideId ? updated : state.activeRide,
+    );
+  }
+
+  RideRatingModel? submitRating(
+    String rideId,
+    int stars,
+    String? comment, {
+    String? customerId,
+  }) {
+    if (stars < 1 || stars > 5) return null;
+
+    final target = getRideById(rideId);
+    if (target == null) return null;
+
+    // Only completed rides can be rated.
+    if (target.status != RideStatus.rideCompleted) return null;
+
+    // Prevent duplicate rating submissions or silent overwrites.
+    if (target.ratingGiven != null) return null;
+
+    // Only the ride's own customer can rate it.
+    if (customerId != null && target.customerId != customerId) return null;
+
+    final trimmedComment = comment?.trim();
+    final effectiveComment =
+        (trimmedComment == null || trimmedComment.isEmpty)
+            ? null
+            : trimmedComment;
+
+    final nowIso = DateTime.now().toIso8601String();
+    final ratingId =
+        'RAT-$rideId-${DateTime.now().millisecondsSinceEpoch % 10000}';
+
+    final ratingRecord = RideRatingModel(
+      ratingId: ratingId,
+      rideId: rideId,
+      customerId: target.customerId,
+      driverId: target.driverId ?? '',
+      ratingValue: stars,
+      reviewText: effectiveComment,
+      ratingCreatedAt: nowIso,
+    );
+
     final updatedList = state.rides.map((r) {
       if (r.id == rideId) {
-        return r.copyWith(ratingGiven: stars, ratingComment: comment);
+        return r.copyWith(
+          ratingId: ratingId,
+          ratingGiven: stars,
+          ratingComment: effectiveComment,
+          ratingCreatedAt: nowIso,
+          ratingPromptDismissed: true,
+        );
       }
       return r;
     }).toList();
 
     state = state.copyWith(
       rides: updatedList,
+      ratings: [ratingRecord, ...state.ratings],
       clearActiveRide: state.activeRide?.id == rideId,
     );
+    return ratingRecord;
   }
 
   void clearActiveRide() {

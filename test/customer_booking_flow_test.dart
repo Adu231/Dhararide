@@ -152,8 +152,214 @@ void main() {
       rideRepo.completeActiveRide();
       expect(container.read(rideRepositoryProvider).activeRide?.status, equals(RideStatus.rideCompleted));
 
-      rideRepo.cancelActiveRide('Test cancel');
+      // Completed ride cannot be cancelled again
+      expect(rideRepo.cancelActiveRide('Test cancel'), isFalse);
+      expect(container.read(rideRepositoryProvider).activeRide?.status, equals(RideStatus.rideCompleted));
+
+      // A new active ride can be cancelled
+      rideRepo.createRideRequest(
+        customer: customer,
+        pickup: pickup,
+        destination: destination,
+      );
+      expect(rideRepo.cancelActiveRide('Test cancel'), isTrue);
       expect(container.read(rideRepositoryProvider).activeRide?.status, equals(RideStatus.cancelled));
+    });
+
+    test('Prevents booking multiple active rides until completed or cancelled', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const customer = UserModel(
+        id: 'cust_test_dup',
+        name: 'Aditya Patil',
+        phone: '+91 98220 12345',
+        role: UserRole.customer,
+      );
+
+      final pickup = DemoData.popularPlaces[0].toLocationPoint();
+      final destination = DemoData.popularPlaces[2].toLocationPoint();
+
+      final rideRepo = container.read(rideRepositoryProvider.notifier);
+      final firstRide = rideRepo.createRideRequest(
+        customer: customer,
+        pickup: pickup,
+        destination: destination,
+      );
+
+      final duplicateAttempt = rideRepo.createRideRequest(
+        customer: customer,
+        pickup: destination,
+        destination: pickup,
+      );
+
+      expect(duplicateAttempt.id, equals(firstRide.id));
+      expect(rideRepo.getRidesForCustomer(customer.id).length, equals(1));
+
+      rideRepo.cancelActiveRide('Cancelled', userId: customer.id, role: UserRole.customer);
+
+      final secondRide = rideRepo.createRideRequest(
+        customer: customer,
+        pickup: destination,
+        destination: pickup,
+      );
+      expect(secondRide.id, isNot(equals(firstRide.id)));
+      expect(rideRepo.getRidesForCustomer(customer.id).length, equals(2));
+    });
+
+    test('Enforces mandatory cancellation reason, immutability, and actor metadata', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const customer = UserModel(
+        id: 'cust_cancel_1',
+        name: 'Aditya Patil',
+        phone: '+91 98220 12345',
+        role: UserRole.customer,
+      );
+
+      final pickup = DemoData.popularPlaces[0].toLocationPoint();
+      final destination = DemoData.popularPlaces[2].toLocationPoint();
+
+      final rideRepo = container.read(rideRepositoryProvider.notifier);
+      final ride = rideRepo.createRideRequest(
+        customer: customer,
+        pickup: pickup,
+        destination: destination,
+      );
+      rideRepo.driverAcceptRide(ride.id, DemoData.demoDriver);
+
+      // Empty reason must be rejected
+      final emptyAttempt = rideRepo.cancelActiveRide(
+        '   ',
+        userId: customer.id,
+        role: UserRole.customer,
+      );
+      expect(emptyAttempt, isFalse);
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.status,
+        equals(RideStatus.driverAccepted),
+      );
+
+      // Valid cancellation with "Other" note
+      final ok = rideRepo.cancelActiveRide(
+        'Other reason.',
+        userId: customer.id,
+        role: UserRole.customer,
+        userName: customer.name,
+        userPhone: customer.phone,
+        reasonCode: 'other',
+        note: 'Need to reschedule',
+      );
+      expect(ok, isTrue);
+
+      final cancelled = container.read(rideRepositoryProvider).activeRide!;
+      expect(cancelled.status, equals(RideStatus.cancelled));
+      expect(cancelled.previousStatusBeforeCancel, equals(RideStatus.driverAccepted));
+      expect(cancelled.cancelledByUserId, equals(customer.id));
+      expect(cancelled.cancelledByRole, equals(UserRole.customer));
+      expect(cancelled.cancelledByName, equals(customer.name));
+      expect(cancelled.cancellationReasonCode, equals('other'));
+      expect(cancelled.cancellationNote, equals('Need to reschedule'));
+      expect(cancelled.cancelledAt, isNotNull);
+
+      // Duplicate cancellation must be blocked
+      final dupAttempt = rideRepo.cancelActiveRide(
+        'Travel plan changed.',
+        userId: customer.id,
+        role: UserRole.customer,
+      );
+      expect(dupAttempt, isFalse);
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.cancellationReasonCode,
+        equals('other'),
+      );
+    });
+
+    test('Rating system enforces completion, pending skip, validation, ownership, and immutability', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const customer = UserModel(
+        id: 'cust_rate_1',
+        name: 'Aditya Patil',
+        phone: '+91 98220 12345',
+        role: UserRole.customer,
+      );
+      const otherCustomer = UserModel(
+        id: 'cust_other_99',
+        name: 'Other User',
+        phone: '+91 98220 99999',
+        role: UserRole.customer,
+      );
+
+      final pickup = DemoData.popularPlaces[0].toLocationPoint();
+      final destination = DemoData.popularPlaces[2].toLocationPoint();
+
+      final rideRepo = container.read(rideRepositoryProvider.notifier);
+      final ride = rideRepo.createRideRequest(
+        customer: customer,
+        pickup: pickup,
+        destination: destination,
+      );
+      rideRepo.driverAcceptRide(ride.id, DemoData.demoDriver);
+
+      // Cannot rate an incomplete ride
+      expect(
+        rideRepo.submitRating(ride.id, 5, 'Great', customerId: customer.id),
+        isNull,
+      );
+
+      // Complete ride
+      rideRepo.completeActiveRide();
+
+      // Dismissing ("Maybe Later") keeps status completed & rating pending
+      rideRepo.markRatingPromptDismissed(ride.id);
+      final afterDismiss = rideRepo.getRideById(ride.id)!;
+      expect(afterDismiss.status, equals(RideStatus.rideCompleted));
+      expect(afterDismiss.ratingPromptDismissed, isTrue);
+      expect(afterDismiss.ratingGiven, isNull);
+
+      // Invalid star count (0 or 6) rejected
+      expect(
+        rideRepo.submitRating(ride.id, 0, 'Bad', customerId: customer.id),
+        isNull,
+      );
+      expect(
+        rideRepo.submitRating(ride.id, 6, 'Too high', customerId: customer.id),
+        isNull,
+      );
+
+      // Another customer cannot rate this ride
+      expect(
+        rideRepo.submitRating(ride.id, 4, 'Nice', customerId: otherCustomer.id),
+        isNull,
+      );
+
+      // Valid submission succeeds
+      final rating = rideRepo.submitRating(
+        ride.id,
+        5,
+        'Smooth and punctual ride!',
+        customerId: customer.id,
+      );
+      expect(rating, isNotNull);
+      expect(rating!.ratingValue, equals(5));
+      expect(rating.reviewText, equals('Smooth and punctual ride!'));
+      expect(rating.rideId, equals(ride.id));
+      expect(rating.customerId, equals(customer.id));
+
+      final ratedRide = rideRepo.getRideById(ride.id)!;
+      expect(ratedRide.ratingGiven, equals(5));
+      expect(ratedRide.ratingComment, equals('Smooth and punctual ride!'));
+      expect(ratedRide.ratingCreatedAt, isNotNull);
+
+      // Duplicate submission must be blocked without overwriting
+      expect(
+        rideRepo.submitRating(ride.id, 1, 'Changed mind', customerId: customer.id),
+        isNull,
+      );
+      expect(rideRepo.getRideById(ride.id)!.ratingGiven, equals(5));
     });
   });
 }

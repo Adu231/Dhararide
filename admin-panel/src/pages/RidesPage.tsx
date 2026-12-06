@@ -1,10 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, MapPin, Search, Users, X } from 'lucide-react';
+import { AlertTriangle, Eye, Lock, MapPin, Phone, Search, Users, X } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { RideModel } from '../types/dharride';
 import { EmptyState, ErrorState, Pagination, StatusBadge, TableSkeleton } from '../components/ui/CommonUI';
 
 const PAGE_SIZE = 8;
+
+const formatRideStatusLabel = (status?: string) => {
+  switch (status) {
+    case 'searching':
+      return 'Searching Driver';
+    case 'driverAccepted':
+      return 'Driver Accepted';
+    case 'driverArriving':
+      return 'Driver Arriving';
+    case 'driverArrived':
+      return 'Driver Arrived';
+    case 'rideStarted':
+      return 'Ride Started';
+    case 'rideCompleted':
+      return 'Completed';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return status || 'Unknown';
+  }
+};
 
 export const RidesPage: React.FC = () => {
   const [rides, setRides] = useState<RideModel[]>([]);
@@ -12,8 +33,11 @@ export const RidesPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<'all' | 'ongoing' | 'completed' | 'cancelled'>('all');
+  const [cancelRoleFilter, setCancelRoleFilter] = useState<'all' | 'customer' | 'driver'>('all');
+  const [cancelReasonFilter, setCancelReasonFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const [toDateFilter, setToDateFilter] = useState('');
   const [page, setPage] = useState(1);
   const [selectedRide, setSelectedRide] = useState<RideModel | null>(null);
 
@@ -35,6 +59,20 @@ export const RidesPage: React.FC = () => {
     loadData();
   }, []);
 
+  const uniqueCancelReasons = useMemo(() => {
+    const map = new Map<string, string>();
+    rides
+      .filter((r) => r.status === 'cancelled')
+      .forEach((r) => {
+        const reasonText = r.cancellationReason || r.cancelReason;
+        if (reasonText) {
+          const key = r.cancellationReasonCode || reasonText;
+          if (!map.has(key)) map.set(key, reasonText);
+        }
+      });
+    return Array.from(map.entries()).map(([key, label]) => ({ key, label }));
+  }, [rides]);
+
   const filtered = useMemo(() => {
     return rides.filter((r) => {
       const isOngoing = ['searching', 'driverAccepted', 'driverArriving', 'driverArrived', 'rideStarted'].includes(r.status);
@@ -44,18 +82,43 @@ export const RidesPage: React.FC = () => {
         (tab === 'completed' && r.status === 'rideCompleted') ||
         (tab === 'cancelled' && r.status === 'cancelled');
 
+      const matchesCancelRole =
+        tab !== 'cancelled' ||
+        cancelRoleFilter === 'all' ||
+        r.cancelledByRole === cancelRoleFilter;
+
+      const reasonKey =
+        r.cancellationReasonCode || r.cancellationReason || r.cancelReason || '';
+      const matchesCancelReason =
+        tab !== 'cancelled' ||
+        cancelReasonFilter === 'all' ||
+        reasonKey === cancelReasonFilter;
+
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
         r.id.toLowerCase().includes(q) ||
         r.customerName.toLowerCase().includes(q) ||
         (r.driverName && r.driverName.toLowerCase().includes(q)) ||
-        (r.autoNumber && r.autoNumber.toLowerCase().includes(q));
+        (r.autoNumber && r.autoNumber.toLowerCase().includes(q)) ||
+        (r.cancelledByName && r.cancelledByName.toLowerCase().includes(q));
 
-      const matchesDate = !dateFilter || r.createdAt.startsWith(dateFilter);
-      return matchesTab && matchesSearch && matchesDate;
+      const rawDate = (r.cancelledAt || r.createdAt || '').slice(0, 10);
+      const matchesDate =
+        tab === 'cancelled'
+          ? (!dateFilter || (rawDate && rawDate >= dateFilter)) &&
+            (!toDateFilter || (rawDate && rawDate <= toDateFilter))
+          : !dateFilter || r.createdAt.startsWith(dateFilter);
+
+      return (
+        matchesTab &&
+        matchesCancelRole &&
+        matchesCancelReason &&
+        matchesSearch &&
+        matchesDate
+      );
     });
-  }, [rides, tab, search, dateFilter]);
+  }, [rides, tab, cancelRoleFilter, cancelReasonFilter, search, dateFilter, toDateFilter]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -115,8 +178,50 @@ export const RidesPage: React.FC = () => {
             setDateFilter(e.target.value);
             setPage(1);
           }}
+          title={tab === 'cancelled' ? 'From date' : 'Filter by date'}
           className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
         />
+        {tab === 'cancelled' && (
+          <>
+            <input
+              type="date"
+              value={toDateFilter}
+              onChange={(e) => {
+                setToDateFilter(e.target.value);
+                setPage(1);
+              }}
+              title="To date"
+              className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
+            />
+            <select
+              value={cancelRoleFilter}
+              onChange={(e) => {
+                setCancelRoleFilter(e.target.value as typeof cancelRoleFilter);
+                setPage(1);
+              }}
+              className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
+            >
+              <option value="all">All Cancelled Rides</option>
+              <option value="customer">Cancelled by Customers</option>
+              <option value="driver">Cancelled by Drivers</option>
+            </select>
+            <select
+              value={cancelReasonFilter}
+              onChange={(e) => {
+                setCancelReasonFilter(e.target.value);
+                setPage(1);
+              }}
+              className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white max-w-[220px]"
+            >
+              <option value="all">All Cancellation Reasons</option>
+              {uniqueCancelReasons.map((reason) => (
+                <option key={reason.key} value={reason.key}>
+                  {reason.label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
 
       {/* Table */}
@@ -177,6 +282,19 @@ export const RidesPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={r.status} />
+                        {r.status === 'cancelled' && r.cancelledByRole && (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                r.cancelledByRole === 'driver'
+                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {r.cancelledByRole === 'driver' ? 'By Driver' : 'By Customer'}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right">
                         <button
@@ -271,10 +389,113 @@ export const RidesPage: React.FC = () => {
                 <div><strong>Created:</strong> {selectedRide.createdAt}</div>
                 {selectedRide.acceptedAt && <div><strong>Accepted:</strong> {selectedRide.acceptedAt}</div>}
                 {selectedRide.completedAt && <div><strong>Completed:</strong> {selectedRide.completedAt}</div>}
-                {selectedRide.cancelReason && (
-                  <div className="text-red-700 pt-1"><strong>Cancellation Reason:</strong> {selectedRide.cancelReason}</div>
-                )}
               </div>
+
+              {selectedRide.status === 'cancelled' && (
+                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-red-700 font-extrabold">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>Cancellation Details</span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        selectedRide.cancelledByRole === 'driver'
+                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {selectedRide.cancelledByRole === 'driver'
+                        ? 'Cancelled by Driver'
+                        : 'Cancelled by Customer'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-red-700">
+                      Selected Reason
+                    </div>
+                    <div className="font-bold text-sm text-red-950">
+                      {selectedRide.cancellationReason ||
+                        selectedRide.cancelReason ||
+                        'Not specified'}
+                    </div>
+                    {selectedRide.cancellationReasonCode && (
+                      <div className="text-[11px] font-mono text-red-700">
+                        Code: {selectedRide.cancellationReasonCode}
+                      </div>
+                    )}
+                    {selectedRide.cancellationNote && (
+                      <div className="mt-1.5 pt-1.5 border-t border-red-200">
+                        <span className="text-[10px] font-bold uppercase text-red-700">
+                          Additional Explanation (Other):
+                        </span>
+                        <div className="italic text-red-900 mt-0.5">
+                          "{selectedRide.cancellationNote}"
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-red-200">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-red-700">
+                        Cancelled By
+                      </div>
+                      <div className="font-bold text-[#111111]">
+                        {selectedRide.cancelledByName ||
+                          (selectedRide.cancelledByRole === 'driver'
+                            ? selectedRide.driverName
+                            : selectedRide.customerName) ||
+                          'Unknown'}
+                      </div>
+                      {(selectedRide.cancelledByPhone ||
+                        (selectedRide.cancelledByRole === 'driver'
+                          ? selectedRide.driverPhone
+                          : selectedRide.customerPhone)) && (
+                        <div className="flex items-center gap-1 text-gray-700 mt-0.5">
+                          <Phone className="w-3 h-3" />
+                          {selectedRide.cancelledByPhone ||
+                            (selectedRide.cancelledByRole === 'driver'
+                              ? selectedRide.driverPhone
+                              : selectedRide.customerPhone)}
+                        </div>
+                      )}
+                      {selectedRide.cancelledByUserId && (
+                        <div className="text-[10px] font-mono text-gray-500 mt-0.5">
+                          User ID: {selectedRide.cancelledByUserId}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <div>
+                        <span className="text-red-700 font-semibold">Cancelled At:</span>{' '}
+                        <span className="font-bold text-[#111111]">
+                          {selectedRide.cancelledAt || selectedRide.createdAt}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-red-700 font-semibold">Previous Status:</span>{' '}
+                        <span className="font-bold text-[#111111]">
+                          {formatRideStatusLabel(selectedRide.previousStatusBeforeCancel)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-red-700 font-semibold">Final Status:</span>{' '}
+                        <span className="font-bold text-red-800">Cancelled</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-red-200 text-[11px] text-red-800">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Immutable audit record: original cancellation reason and actor details cannot be silently modified.
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

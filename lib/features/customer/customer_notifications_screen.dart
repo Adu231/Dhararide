@@ -122,13 +122,6 @@ class _CustomerNotificationsScreenState
                 );
               },
             ),
-          IconButton(
-            icon: const Icon(Icons.tune_rounded, size: 22),
-            tooltip: strings.notificationSettings,
-            onPressed: () {
-              context.push('/notifications/settings');
-            },
-          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

@@ -1,5 +1,6 @@
 import 'enums.dart';
 import 'location_model.dart';
+import 'ride_rating_model.dart';
 
 class RideModel {
   final String id;
@@ -21,8 +22,20 @@ class RideModel {
   final PaymentStatus paymentStatus;
   final int passengerCount;
   final String? cancelReason;
+  final String? cancelledByUserId;
+  final UserRole? cancelledByRole;
+  final String? cancelledByName;
+  final String? cancelledByPhone;
+  final String? cancellationReasonCode;
+  final String? cancellationReason;
+  final String? cancellationNote;
+  final String? cancelledAt;
+  final RideStatus? previousStatusBeforeCancel;
+  final String? ratingId;
   final int? ratingGiven;
   final String? ratingComment;
+  final String? ratingCreatedAt;
+  final bool ratingPromptDismissed;
   final String createdAt;
   final String? acceptedAt;
   final String? completedAt;
@@ -47,12 +60,27 @@ class RideModel {
     this.paymentStatus = PaymentStatus.pending,
     this.passengerCount = 1,
     this.cancelReason,
+    this.cancelledByUserId,
+    this.cancelledByRole,
+    this.cancelledByName,
+    this.cancelledByPhone,
+    this.cancellationReasonCode,
+    this.cancellationReason,
+    this.cancellationNote,
+    this.cancelledAt,
+    this.previousStatusBeforeCancel,
+    this.ratingId,
     this.ratingGiven,
     this.ratingComment,
+    this.ratingCreatedAt,
+    this.ratingPromptDismissed = false,
     this.createdAt = 'Just now',
     this.acceptedAt,
     this.completedAt,
   });
+
+  RideRatingStatus get ratingStatus =>
+      ratingGiven != null ? RideRatingStatus.submitted : RideRatingStatus.pending;
 
   RideModel copyWith({
     String? id,
@@ -74,8 +102,20 @@ class RideModel {
     PaymentStatus? paymentStatus,
     int? passengerCount,
     String? cancelReason,
+    String? cancelledByUserId,
+    UserRole? cancelledByRole,
+    String? cancelledByName,
+    String? cancelledByPhone,
+    String? cancellationReasonCode,
+    String? cancellationReason,
+    String? cancellationNote,
+    String? cancelledAt,
+    RideStatus? previousStatusBeforeCancel,
+    String? ratingId,
     int? ratingGiven,
     String? ratingComment,
+    String? ratingCreatedAt,
+    bool? ratingPromptDismissed,
     String? createdAt,
     String? acceptedAt,
     String? completedAt,
@@ -100,8 +140,23 @@ class RideModel {
       paymentStatus: paymentStatus ?? this.paymentStatus,
       passengerCount: passengerCount ?? this.passengerCount,
       cancelReason: cancelReason ?? this.cancelReason,
+      cancelledByUserId: cancelledByUserId ?? this.cancelledByUserId,
+      cancelledByRole: cancelledByRole ?? this.cancelledByRole,
+      cancelledByName: cancelledByName ?? this.cancelledByName,
+      cancelledByPhone: cancelledByPhone ?? this.cancelledByPhone,
+      cancellationReasonCode:
+          cancellationReasonCode ?? this.cancellationReasonCode,
+      cancellationReason: cancellationReason ?? this.cancellationReason,
+      cancellationNote: cancellationNote ?? this.cancellationNote,
+      cancelledAt: cancelledAt ?? this.cancelledAt,
+      previousStatusBeforeCancel:
+          previousStatusBeforeCancel ?? this.previousStatusBeforeCancel,
+      ratingId: ratingId ?? this.ratingId,
       ratingGiven: ratingGiven ?? this.ratingGiven,
       ratingComment: ratingComment ?? this.ratingComment,
+      ratingCreatedAt: ratingCreatedAt ?? this.ratingCreatedAt,
+      ratingPromptDismissed:
+          ratingPromptDismissed ?? this.ratingPromptDismissed,
       createdAt: createdAt ?? this.createdAt,
       acceptedAt: acceptedAt ?? this.acceptedAt,
       completedAt: completedAt ?? this.completedAt,

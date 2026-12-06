@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
+import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/dharashiv_map_widget.dart';
 import '../../core/widgets/stat_card.dart';
@@ -707,7 +708,17 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               const SizedBox(height: 6),
               Center(
                 child: TextButton(
-                  onPressed: () => setState(() => _mockRideStage = MockRideStage.rejected),
+                  onPressed: () async {
+                    final selection = await showCancelRideDialog(
+                      context: context,
+                      ref: ref,
+                      fallbackRole: UserRole.driver,
+                      executeRepositoryCancel: false,
+                    );
+                    if (selection != null && mounted) {
+                      setState(() => _mockRideStage = MockRideStage.rejected);
+                    }
+                  },
                   child: const Text('Decline / Cancel Ride', style: TextStyle(color: AppColors.error, fontSize: 11)),
                 ),
               ),
@@ -1349,8 +1360,13 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                         Expanded(
                           child: SecondaryButton(
                             text: strings.reject,
-                            onClick: () {
-                              ref.read(rideRepositoryProvider.notifier).cancelActiveRide('Driver declined');
+                            onClick: () async {
+                              await showCancelRideDialog(
+                                context: context,
+                                ref: ref,
+                                ride: activeRide,
+                                fallbackRole: UserRole.driver,
+                              );
                             },
                           ),
                         ),
