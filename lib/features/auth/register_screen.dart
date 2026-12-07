@@ -548,9 +548,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+                    fillColor: context.surfaceAdaptive,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -617,9 +617,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+                    fillColor: context.surfaceAdaptive,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -640,9 +640,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+                      fillColor: context.surfaceAdaptive,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -662,9 +662,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+                      fillColor: context.surfaceAdaptive,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: context.borderAdaptive)),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -873,10 +873,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isUploaded ? AppColors.success.withOpacity(0.04) : Colors.white,
+        color: isUploaded
+            ? AppColors.success.withOpacity(context.isDarkMode ? 0.14 : 0.04)
+            : context.surfaceAdaptive,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isUploaded ? AppColors.success : AppColors.border,
+          color: isUploaded ? AppColors.success : context.borderAdaptive,
           width: isUploaded ? 1.5 : 1.0,
         ),
       ),
@@ -889,12 +891,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: isUploaded ? AppColors.success.withOpacity(0.12) : AppColors.surface,
+                  color: isUploaded
+                      ? AppColors.success.withOpacity(0.12)
+                      : context.elevatedAdaptive,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(
                   isUploaded ? Icons.check_circle_outline : defaultIcon,
-                  color: isUploaded ? AppColors.success : BrandConfig.textPrimaryBlack,
+                  color: isUploaded
+                      ? AppColors.success
+                      : context.textPrimaryAdaptive,
                   size: 20,
                 ),
               ),
@@ -902,10 +908,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: BrandConfig.textPrimaryBlack,
+                    color: context.textPrimaryAdaptive,
                   ),
                 ),
               ),
@@ -933,9 +939,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.elevatedAdaptive,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Row(
                 children: [

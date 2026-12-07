@@ -32,17 +32,17 @@ class PaymentScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 children: [
-                  Text(strings.finalFare, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  Text(strings.finalFare, style: TextStyle(fontSize: 13, color: context.textSecondaryAdaptive)),
                   const SizedBox(height: 4),
                   Text(
                     '₹${fare.toStringAsFixed(0)}',
-                    style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: context.textPrimaryAdaptive),
                   ),
                   const SizedBox(height: 6),
                   Text(strings.noCommissionNote, style: const TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold)),
@@ -96,9 +96,16 @@ class PaymentScreen extends ConsumerWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(upiId, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text(
+                            upiId,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: BrandConfig.textPrimaryBlack,
+                            ),
+                          ),
                           const SizedBox(width: 6),
-                          const Icon(Icons.copy, size: 14, color: AppColors.textPrimary),
+                          const Icon(Icons.copy, size: 14, color: BrandConfig.textPrimaryBlack),
                         ],
                       ),
                     ),

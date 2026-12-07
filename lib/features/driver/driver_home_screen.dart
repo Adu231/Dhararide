@@ -1383,7 +1383,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: AppColors.info, width: 1.5),
                   boxShadow: [
@@ -1396,21 +1396,41 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.directions_car, color: AppColors.info, size: 20),
-                            SizedBox(width: 8),
-                            Text('Ongoing Customer Ride', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            const Icon(Icons.directions_car, color: AppColors.info, size: 20),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Ongoing Customer Ride',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: context.textPrimaryAdaptive,
+                              ),
+                            ),
                           ],
                         ),
                         StatusBadge.fromRideStatus(activeRide.status),
                       ],
                     ),
                     const Divider(height: 18),
-                    Text('Customer: ${activeRide.customerName} (${activeRide.customerPhone})', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                    Text(
+                      'Customer: ${activeRide.customerName} (${activeRide.customerPhone})',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: context.textPrimaryAdaptive,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text('Pickup: ${activeRide.pickup.placeName}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                    Text('Drop: ${activeRide.destination.placeName}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Text(
+                      'Pickup: ${activeRide.pickup.placeName}',
+                      style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive),
+                    ),
+                    Text(
+                      'Drop: ${activeRide.destination.placeName}',
+                      style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive),
+                    ),
                     const SizedBox(height: 14),
                     PrimaryButton(
                       text: 'Manage Live Ride (${activeRide.status.label})',
@@ -1451,9 +1471,9 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Row(
                 children: [

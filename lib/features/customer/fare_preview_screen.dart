@@ -257,18 +257,18 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.borderAdaptive),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.route, size: 16, color: AppColors.textSecondary),
+                        Icon(Icons.route, size: 16, color: context.textSecondaryAdaptive),
                         const SizedBox(width: 6),
                         Text(
                           '$distanceKm km',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive),
                         ),
                         if (effectiveRoute.isRealRoadRoute) ...[
                           const SizedBox(width: 4),
@@ -293,18 +293,18 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.borderAdaptive),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.timer_outlined, size: 16, color: AppColors.textSecondary),
+                        Icon(Icons.timer_outlined, size: 16, color: context.textSecondaryAdaptive),
                         const SizedBox(width: 6),
                         Text(
                           '~${effectiveRoute.estimatedDurationMinutes} min',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive),
                         ),
                       ],
                     ),
@@ -324,7 +324,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                       const SizedBox(width: 4),
                       Text(
                         '${nearbyDrivers.length} auto',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: BrandConfig.textPrimaryBlack),
                       ),
                     ],
                   ),
@@ -337,9 +337,9 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.03),
@@ -383,16 +383,16 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                             const SizedBox(height: 1),
                             Text(
                               widget.pickup.placeName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13.5,
-                                color: AppColors.textPrimary,
+                                color: context.textPrimaryAdaptive,
                               ),
                             ),
                             if (widget.pickup.address.isNotEmpty && widget.pickup.address != widget.pickup.placeName)
                               Text(
                                 widget.pickup.address,
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -444,16 +444,16 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                             const SizedBox(height: 1),
                             Text(
                               widget.destination.placeName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13.5,
-                                color: AppColors.textPrimary,
+                                color: context.textPrimaryAdaptive,
                               ),
                             ),
                             if (widget.destination.address.isNotEmpty && widget.destination.address != widget.destination.placeName)
                               Text(
                                 widget.destination.address,
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -471,9 +471,9 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.03),
@@ -493,19 +493,19 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                         children: [
                           Text(
                             strings.estimatedFare,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
+                              color: context.textSecondaryAdaptive,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '₹${roundedFare.toStringAsFixed(0)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w900,
-                              color: AppColors.textPrimary,
+                              color: context.textPrimaryAdaptive,
                             ),
                           ),
                         ],
@@ -579,7 +579,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
             // 4. Number of Passengers Selector
             Text(
               strings.passengersCountLabel,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: context.textPrimaryAdaptive),
             ),
             const SizedBox(height: 8),
             Row(
@@ -594,10 +594,10 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
-                          color: isSelected ? AppColors.primaryLight : Colors.white,
+                          color: isSelected ? AppColors.primaryLight : context.surfaceAdaptive,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+                            color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
                             width: isSelected ? 1.8 : 1,
                           ),
                         ),
@@ -607,7 +607,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                             Icon(
                               count == 1 ? Icons.person_outline : Icons.people_outline,
                               size: 16,
-                              color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textSecondary,
+                              color: isSelected ? BrandConfig.textPrimaryBlack : context.textSecondaryAdaptive,
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -615,7 +615,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                               style: TextStyle(
                                 fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
                                 fontSize: 14,
-                                color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textPrimary,
+                                color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
                               ),
                             ),
                           ],
@@ -631,7 +631,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
             // 5. Payment Method Selector
             Text(
               strings.paymentMethod,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: context.textPrimaryAdaptive),
             ),
             const SizedBox(height: 8),
             Row(
@@ -712,7 +712,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
           label,
           style: TextStyle(
             fontSize: 12,
-            color: isHighlight ? AppColors.success : AppColors.textSecondary,
+            color: isHighlight ? AppColors.success : context.textSecondaryAdaptive,
             fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
           ),
         ),
@@ -721,7 +721,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
-            color: isHighlight ? AppColors.success : AppColors.textPrimary,
+            color: isHighlight ? AppColors.success : context.textPrimaryAdaptive,
           ),
         ),
       ],
@@ -741,10 +741,10 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryLight : Colors.white,
+          color: isSelected ? AppColors.primaryLight : context.surfaceAdaptive,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+            color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
             width: isSelected ? 1.8 : 1,
           ),
           boxShadow: [
@@ -763,7 +763,7 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                 Icon(
                   icon,
                   size: 20,
-                  color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textSecondary,
+                  color: isSelected ? BrandConfig.textPrimaryBlack : context.textSecondaryAdaptive,
                 ),
                 const Spacer(),
                 if (isSelected)
@@ -776,13 +776,16 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
-                color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textPrimary,
+                color: isSelected ? BrandConfig.textPrimaryBlack : context.textPrimaryAdaptive,
               ),
             ),
             const SizedBox(height: 2),
             Text(
               sublabel,
-              style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+              style: TextStyle(
+                fontSize: 10,
+                color: isSelected ? BrandConfig.textPrimaryBlack.withValues(alpha: 0.7) : context.textMutedAdaptive,
+              ),
             ),
           ],
         ),

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_dharride_logo,@drawable/ic_stat_dharride,@drawable/bg_notif_*,@layout/notification_dharride_*,@color/dharride_notification_accent" />
+

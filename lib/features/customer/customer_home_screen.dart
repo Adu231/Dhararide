@@ -521,7 +521,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
           // -------------------------------------------------------------

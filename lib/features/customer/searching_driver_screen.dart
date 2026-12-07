@@ -129,9 +129,9 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.borderAdaptive),
                     ),
                     child: Row(
                       children: [
@@ -195,13 +195,13 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
               Text(
                 strings.searchingNearby,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: context.textPrimaryAdaptive),
               ),
               const SizedBox(height: 6),
               Text(
                 strings.connectingDriver,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: context.textSecondaryAdaptive),
               ),
               const SizedBox(height: 20),
 
@@ -210,9 +210,9 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.surfaceAdaptive,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.borderAdaptive),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withOpacity(0.03),
@@ -250,17 +250,17 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> w
                           ),
                         ],
                       ),
-                      const Divider(height: 16, color: AppColors.border),
+                      Divider(height: 16, color: context.borderAdaptive),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             strings.estimatedFare,
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive),
                           ),
                           Text(
                             '₹${activeRide.suggestedFare.toStringAsFixed(0)}',
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppColors.textPrimary),
+                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: context.textPrimaryAdaptive),
                           ),
                         ],
                       ),
