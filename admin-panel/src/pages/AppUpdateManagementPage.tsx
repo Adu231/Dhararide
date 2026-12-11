@@ -1,22 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
   CheckCircle2,
   Info,
   Power,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
+import { EmptyState, ErrorState, TableSkeleton } from '../components/ui/CommonUI';
+import { adminService } from '../services/adminService';
+import { isLiveBackendConfigured } from '../services/apiClient';
+import { DEFAULT_APP_UPDATE_PREVIEW } from '../services/appUpdateStorage';
 import { AppUpdateConfig, AppUpdateType } from '../types/dharride';
-import {
-  loadLocalAppUpdateConfig,
-  resetLocalAppUpdateConfig,
-  saveLocalAppUpdateConfig,
-} from '../services/appUpdateStorage';
 
 interface FormErrors {
   latestVersionName?: string;
@@ -29,30 +29,71 @@ interface FormErrors {
 
 const SEMVER_REGEX = /^\d+\.\d+\.\d+$/;
 
-export const AppUpdateManagementPage: React.FC = () => {
-  const [savedConfig, setSavedConfig] = useState<AppUpdateConfig>(() =>
-    loadLocalAppUpdateConfig()
+export interface AppUpdateManagementService {
+  getAppUpdateConfig: () => Promise<AppUpdateConfig | null>;
+  saveAppUpdateConfig: (
+    config: Omit<AppUpdateConfig, 'updatedAt' | 'source'>
+  ) => Promise<AppUpdateConfig>;
+  resetAppUpdateConfig: () => Promise<AppUpdateConfig>;
+}
+
+export interface AppUpdateManagementPageProps {
+  service?: AppUpdateManagementService;
+  initialState?: {
+    loading?: boolean;
+    error?: string | null;
+    config?: AppUpdateConfig | null;
+  };
+}
+
+export const AppUpdateManagementPage: React.FC<AppUpdateManagementPageProps> = ({
+  service = adminService,
+  initialState,
+}) => {
+  const initialConfig = initialState?.config ?? null;
+  const [savedConfig, setSavedConfig] = useState<AppUpdateConfig | null>(initialConfig);
+  const [loading, setLoading] = useState<boolean>(
+    initialState?.loading ?? (!initialState?.error && initialState?.config === undefined)
   );
+  const [loadError, setLoadError] = useState<string | null>(initialState?.error ?? null);
+  const [mutationError, setMutationError] = useState<{
+    message: string;
+    retry: () => void;
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Controlled form state
-  const [latestVersionName, setLatestVersionName] = useState(savedConfig.latestVersionName);
+  const [latestVersionName, setLatestVersionName] = useState(
+    initialConfig?.latestVersionName ?? DEFAULT_APP_UPDATE_PREVIEW.latestVersionName
+  );
   const [latestVersionCode, setLatestVersionCode] = useState(
-    String(savedConfig.latestVersionCode)
+    String(initialConfig?.latestVersionCode ?? DEFAULT_APP_UPDATE_PREVIEW.latestVersionCode)
   );
   const [minSupportedVersionCode, setMinSupportedVersionCode] = useState(
-    String(savedConfig.minSupportedVersionCode)
+    String(
+      initialConfig?.minSupportedVersionCode ??
+        DEFAULT_APP_UPDATE_PREVIEW.minSupportedVersionCode
+    )
   );
-  const [updateType, setUpdateType] = useState<AppUpdateType>(savedConfig.updateType);
-  const [title, setTitle] = useState(savedConfig.title);
-  const [description, setDescription] = useState(savedConfig.description);
-  const [releaseNotes, setReleaseNotes] = useState(savedConfig.releaseNotes);
-  const [enabled, setEnabled] = useState(savedConfig.enabled);
+  const [updateType, setUpdateType] = useState<AppUpdateType>(
+    initialConfig?.updateType ?? DEFAULT_APP_UPDATE_PREVIEW.updateType
+  );
+  const [title, setTitle] = useState(initialConfig?.title ?? DEFAULT_APP_UPDATE_PREVIEW.title);
+  const [description, setDescription] = useState(
+    initialConfig?.description ?? DEFAULT_APP_UPDATE_PREVIEW.description
+  );
+  const [releaseNotes, setReleaseNotes] = useState(
+    initialConfig?.releaseNotes ?? DEFAULT_APP_UPDATE_PREVIEW.releaseNotes
+  );
+  const [enabled, setEnabled] = useState(
+    initialConfig?.enabled ?? DEFAULT_APP_UPDATE_PREVIEW.enabled
+  );
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const syncFormFromConfig = (cfg: AppUpdateConfig) => {
+  const syncFormFromConfig = useCallback((cfg: AppUpdateConfig) => {
     setLatestVersionName(cfg.latestVersionName);
     setLatestVersionCode(String(cfg.latestVersionCode));
     setMinSupportedVersionCode(String(cfg.minSupportedVersionCode));
@@ -62,7 +103,33 @@ export const AppUpdateManagementPage: React.FC = () => {
     setReleaseNotes(cfg.releaseNotes);
     setEnabled(cfg.enabled);
     setErrors({});
-  };
+  }, []);
+
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    setMutationError(null);
+    try {
+      const cfg = await service.getAppUpdateConfig();
+      setSavedConfig(cfg);
+      if (cfg) {
+        syncFormFromConfig(cfg);
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load app update configuration.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [service, syncFormFromConfig]);
+
+  useEffect(() => {
+    if (initialState) return;
+    void loadConfig();
+  }, [initialState, loadConfig]);
 
   const validate = (): boolean => {
     const nextErrors: FormErrors = {};
@@ -107,8 +174,42 @@ export const AppUpdateManagementPage: React.FC = () => {
     setConfirmOpen(true);
   };
 
+  const executePublish = async (
+    payload: Omit<AppUpdateConfig, 'updatedAt' | 'source'>
+  ) => {
+    setIsSaving(true);
+    setMutationError(null);
+    setToastMessage(null);
+    try {
+      const updated = await service.saveAppUpdateConfig(payload);
+      setSavedConfig(updated);
+      setConfirmOpen(false);
+      setToastMessage(
+        isLiveBackendConfigured()
+          ? 'App update configuration saved to backend.'
+          : 'Local update preview configuration saved.'
+      );
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => setToastMessage(null), 3500);
+      }
+    } catch (err) {
+      setConfirmOpen(false);
+      setMutationError({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Failed to save app update configuration.',
+        retry: () => {
+          void executePublish(payload);
+        },
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleConfirmPublish = () => {
-    const updated = saveLocalAppUpdateConfig({
+    const payload: Omit<AppUpdateConfig, 'updatedAt' | 'source'> = {
       latestVersionName: latestVersionName.trim(),
       latestVersionCode: Number(latestVersionCode),
       minSupportedVersionCode: Number(minSupportedVersionCode),
@@ -117,28 +218,49 @@ export const AppUpdateManagementPage: React.FC = () => {
       description: description.trim(),
       releaseNotes: releaseNotes.trim(),
       enabled,
-    });
-    setSavedConfig(updated);
-    setConfirmOpen(false);
-    setToastMessage('Local update preview configuration saved.');
-    window.setTimeout(() => setToastMessage(null), 3500);
+    };
+    void executePublish(payload);
   };
 
-  const handleReset = () => {
-    const resetCfg = resetLocalAppUpdateConfig();
-    setSavedConfig(resetCfg);
-    syncFormFromConfig(resetCfg);
-    setToastMessage('Reset to default local preview configuration.');
-    window.setTimeout(() => setToastMessage(null), 3000);
+  const handleReset = async () => {
+    setIsSaving(true);
+    setMutationError(null);
+    setToastMessage(null);
+    try {
+      const resetCfg = await service.resetAppUpdateConfig();
+      setSavedConfig(resetCfg);
+      syncFormFromConfig(resetCfg);
+      setToastMessage(
+        isLiveBackendConfigured()
+          ? 'App update configuration reset on backend.'
+          : 'Reset to default local preview configuration.'
+      );
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => setToastMessage(null), 3000);
+      }
+    } catch (err) {
+      setMutationError({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Failed to reset app update configuration.',
+        retry: () => {
+          void handleReset();
+        },
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const formattedUpdatedAt = useMemo(() => {
+    if (!savedConfig?.updatedAt) return '-';
     try {
       return new Date(savedConfig.updatedAt).toLocaleString();
     } catch {
       return savedConfig.updatedAt;
     }
-  }, [savedConfig.updatedAt]);
+  }, [savedConfig?.updatedAt]);
 
   return (
     <div className="space-y-5 max-w-6xl">
@@ -150,14 +272,26 @@ export const AppUpdateManagementPage: React.FC = () => {
             Configure Android app version thresholds, release notes, and mandatory/optional update prompts
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="inline-flex items-center gap-1.5 self-start px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset Preview
-        </button>
+        <div className="flex items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => void loadConfig()}
+            disabled={loading || isSaving}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleReset()}
+            disabled={loading || isSaving}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset Preview
+          </button>
+        </div>
       </div>
 
       {/* Frontend-Only Notice Banner */}
@@ -174,6 +308,46 @@ export const AppUpdateManagementPage: React.FC = () => {
           {toastMessage}
         </div>
       )}
+
+      {mutationError && (
+        <ErrorState message={mutationError.message} onRetry={mutationError.retry} />
+      )}
+
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <TableSkeleton rows={5} />
+        </div>
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void loadConfig()} />
+      ) : !savedConfig ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-3">
+          <EmptyState
+            title="No app update configuration found"
+            subtitle="No configuration was returned from GET /api/admin/app-update. Retry loading or initialize the form from defaults."
+          />
+          <div className="flex items-center justify-center gap-2 pb-2">
+            <button
+              type="button"
+              onClick={() => void loadConfig()}
+              className="px-4 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50"
+            >
+              Retry Load
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const draft = { ...DEFAULT_APP_UPDATE_PREVIEW };
+                setSavedConfig(draft);
+                syncFormFromConfig(draft);
+              }}
+              className="px-4 py-2 rounded-xl bg-[#FFC107] text-xs font-black text-[#111111] hover:bg-[#FFB300]"
+            >
+              Initialize Draft Form
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -431,10 +605,11 @@ export const AppUpdateManagementPage: React.FC = () => {
             </span>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFC107] text-[#111111] text-xs font-black hover:bg-[#FFB300] transition-colors"
+              disabled={isSaving}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFC107] text-[#111111] text-xs font-black hover:bg-[#FFB300] transition-colors disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
-              Publish Update
+              {isSaving ? 'Saving...' : 'Publish Update'}
             </button>
           </div>
         </form>
@@ -553,14 +728,17 @@ export const AppUpdateManagementPage: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleConfirmPublish}
-                className="px-4 py-2 rounded-xl bg-[#FFC107] text-xs font-black text-[#111111] hover:bg-[#FFB300]"
+                className="px-4 py-2 rounded-xl bg-[#FFC107] text-xs font-black text-[#111111] hover:bg-[#FFB300] disabled:opacity-50"
               >
-                Confirm &amp; Save Preview
+                {isSaving ? 'Saving...' : 'Confirm & Save Preview'}
               </button>
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

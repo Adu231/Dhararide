@@ -51,6 +51,18 @@ class SearchPlaceResult {
   }
 }
 
+/// Structured outcome from [PlaceSearchService.searchPlacesWithStatus]
+/// indicating whether online geocoding succeeded or fell back to local landmarks.
+class PlaceSearchOutcome {
+  final List<SearchPlaceResult> results;
+  final bool isOfflineFallback;
+
+  const PlaceSearchOutcome({
+    required this.results,
+    this.isOfflineFallback = false,
+  });
+}
+
 /// Abstract provider interface for place searching and geocoding.
 /// Allows swapping between Photon, Nominatim, or self-hosted Pelias in production.
 abstract class PlaceSearchProvider {
@@ -64,7 +76,7 @@ abstract class PlaceSearchProvider {
 class PlaceSearchService implements PlaceSearchProvider {
   final http.Client _httpClient;
 
-  /// Cache mapping normalized queries to search results to prevent duplicate HTTP calls.
+  /// Cache mapping normalized queries to successful search results to prevent duplicate HTTP calls.
   final Map<String, List<SearchPlaceResult>> _cache = {};
 
   PlaceSearchService({http.Client? httpClient, http.Client? client})
@@ -73,14 +85,24 @@ class PlaceSearchService implements PlaceSearchProvider {
   /// Searches for places matching [query] across predefined Dharashiv landmarks and online geocoding.
   @override
   Future<List<SearchPlaceResult>> searchPlaces(String query) async {
+    final outcome = await searchPlacesWithStatus(query);
+    return outcome.results;
+  }
+
+  /// Performs a place search and explicitly reports whether online geocoding
+  /// fell back to local-only Dharashiv landmarks due to network/HTTP errors.
+  Future<PlaceSearchOutcome> searchPlacesWithStatus(
+    String query, {
+    bool forceRefresh = false,
+  }) async {
     final cleanQuery = query.trim().toLowerCase();
     if (cleanQuery.isEmpty) {
-      return _getPredefinedSuggestions();
+      return PlaceSearchOutcome(results: _getPredefinedSuggestions());
     }
 
-    // 1. Check in-memory cache
-    if (_cache.containsKey(cleanQuery)) {
-      return _cache[cleanQuery]!;
+    // 1. Check in-memory cache (only successful lookups are cached)
+    if (!forceRefresh && _cache.containsKey(cleanQuery)) {
+      return PlaceSearchOutcome(results: _cache[cleanQuery]!);
     }
 
     final results = <SearchPlaceResult>[];
@@ -107,7 +129,7 @@ class PlaceSearchService implements PlaceSearchProvider {
 
     results.addAll(matchedLandmarks);
 
-    // 3. Query OpenStreetMap geocoder biased toward Dharashiv, Maharashtra coordinates (lat: 18.1861, lon: 76.0419)
+    // 3. Query OpenStreetMap geocoder biased toward Dharashiv coordinates (lat: 18.1861, lon: 76.0419)
     try {
       final onlineResults = await _queryOsmGeocoding(cleanQuery);
       for (final onlineResult in onlineResults) {
@@ -120,12 +142,12 @@ class PlaceSearchService implements PlaceSearchProvider {
           results.add(onlineResult);
         }
       }
+      _cache[cleanQuery] = results;
+      return PlaceSearchOutcome(results: results, isOfflineFallback: false);
     } catch (_) {
-      // If network is offline, the user still receives matched predefined landmarks
+      // Do not cache failed online lookups so explicit Retry can re-query the network.
+      return PlaceSearchOutcome(results: results, isOfflineFallback: true);
     }
-
-    _cache[cleanQuery] = results;
-    return results;
   }
 
   /// Queries the Photon OpenStreetMap geocoding endpoint biased by Dharashiv coordinates.
@@ -139,70 +161,74 @@ class PlaceSearchService implements PlaceSearchProvider {
       'https://photon.komoot.io/api/?q=$encodedQuery&lat=18.1861&lon=76.0419&limit=8',
     );
 
-    final response = await _httpClient.get(
-      url,
-      headers: {
-        'User-Agent': 'DharRide-Flutter-App/1.0 (contact: support@dharride.demo)',
-        'Accept': 'application/json',
-      },
-    ).timeout(const Duration(seconds: 5));
+    try {
+      final response = await _httpClient.get(
+        url,
+        headers: {
+          'User-Agent': 'DharRide-Flutter-App/1.0 (contact: support@dharride.demo)',
+          'Accept': 'application/json',
+        },
+      ).timeout(const Duration(seconds: 5));
 
-    if (response.statusCode != 200) {
-      // Fallback to Nominatim if Photon fails
-      return _queryNominatim(query);
-    }
+      if (response.statusCode != 200) {
+        // Fallback to Nominatim if Photon returns non-200
+        return await _queryNominatim(query);
+      }
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final features = data['features'] as List<dynamic>?;
-    if (features == null || features.isEmpty) {
-      return _queryNominatim(query);
-    }
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final features = data['features'] as List<dynamic>?;
+      if (features == null || features.isEmpty) {
+        return await _queryNominatim(query);
+      }
 
-    final searchResults = <SearchPlaceResult>[];
-    for (int i = 0; i < features.length; i++) {
-      final feat = features[i] as Map<String, dynamic>;
-      final geom = feat['geometry'] as Map<String, dynamic>?;
-      final props = feat['properties'] as Map<String, dynamic>?;
+      final searchResults = <SearchPlaceResult>[];
+      for (int i = 0; i < features.length; i++) {
+        final feat = features[i] as Map<String, dynamic>;
+        final geom = feat['geometry'] as Map<String, dynamic>?;
+        final props = feat['properties'] as Map<String, dynamic>?;
 
-      if (geom != null && props != null && geom['coordinates'] is List) {
-        final coords = geom['coordinates'] as List;
-        if (coords.length >= 2) {
-          final lon = (coords[0] as num).toDouble();
-          final lat = (coords[1] as num).toDouble();
+        if (geom != null && props != null && geom['coordinates'] is List) {
+          final coords = geom['coordinates'] as List;
+          if (coords.length >= 2) {
+            final lon = (coords[0] as num).toDouble();
+            final lat = (coords[1] as num).toDouble();
 
-          final name = props['name'] as String? ??
-              props['street'] as String? ??
-              props['city'] as String? ??
-              query;
+            final name = props['name'] as String? ??
+                props['street'] as String? ??
+                props['city'] as String? ??
+                query;
 
-          final addressParts = <String>[];
-          if (props['street'] != null && props['street'] != name) addressParts.add(props['street']);
-          if (props['district'] != null) addressParts.add(props['district']);
-          if (props['city'] != null && props['city'] != name) addressParts.add(props['city']);
-          if (props['state'] != null) addressParts.add(props['state']);
+            final addressParts = <String>[];
+            if (props['street'] != null && props['street'] != name) addressParts.add(props['street']);
+            if (props['district'] != null) addressParts.add(props['district']);
+            if (props['city'] != null && props['city'] != name) addressParts.add(props['city']);
+            if (props['state'] != null) addressParts.add(props['state']);
 
-          final address = addressParts.isNotEmpty
-              ? addressParts.join(', ')
-              : 'Dharashiv, Maharashtra';
+            final address = addressParts.isNotEmpty
+                ? addressParts.join(', ')
+                : 'Dharashiv, Maharashtra';
 
-          final category = props['osm_value'] as String? ?? 'Place';
+            final category = props['osm_value'] as String? ?? 'Place';
 
-          searchResults.add(
-            SearchPlaceResult(
-              id: 'osm_${props['osm_id'] ?? i}_$lon',
-              name: name,
-              address: address,
-              latitude: lat,
-              longitude: lon,
-              category: _mapOsmCategory(category),
-              isPredefinedLandmark: false,
-            ),
-          );
+            searchResults.add(
+              SearchPlaceResult(
+                id: 'osm_${props['osm_id'] ?? i}_$lon',
+                name: name,
+                address: address,
+                latitude: lat,
+                longitude: lon,
+                category: _mapOsmCategory(category),
+                isPredefinedLandmark: false,
+              ),
+            );
+          }
         }
       }
-    }
 
-    return searchResults;
+      return searchResults;
+    } catch (_) {
+      return await _queryNominatim(query);
+    }
   }
 
   /// Secondary fallback query to OpenStreetMap Nominatim.
@@ -220,7 +246,9 @@ class PlaceSearchService implements PlaceSearchProvider {
       },
     ).timeout(const Duration(seconds: 5));
 
-    if (response.statusCode != 200) return [];
+    if (response.statusCode != 200) {
+      throw Exception('Nominatim search failed (${response.statusCode})');
+    }
 
     final list = jsonDecode(response.body) as List<dynamic>;
     final results = <SearchPlaceResult>[];

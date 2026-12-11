@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_state_widgets.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/demo/demo_data.dart';
@@ -17,7 +19,14 @@ import '../../core/services/local_notification_service.dart';
 import '../notifications/widgets/notification_card.dart';
 
 class CustomerNotificationsScreen extends ConsumerStatefulWidget {
-  const CustomerNotificationsScreen({super.key});
+  const CustomerNotificationsScreen({
+    super.key,
+    this.enableDevTestTools = kDebugMode,
+  });
+
+  /// Enables developer-only notification test and reset controls.
+  /// Always combined with [kDebugMode] so release builds never expose test UI.
+  final bool enableDevTestTools;
 
   @override
   ConsumerState<CustomerNotificationsScreen> createState() =>
@@ -41,6 +50,14 @@ class _CustomerNotificationsScreenState
         });
       }
     });
+  }
+
+  Future<void> _handleRefresh() async {
+    final notifier = ref.read(notificationRepositoryProvider.notifier);
+    notifier.setLoading(true);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    notifier.setLoading(false);
   }
 
   @override
@@ -130,9 +147,13 @@ class _CustomerNotificationsScreenState
                 _showClearAllDialog(context, ref);
               } else if (val == 'mark_read') {
                 notifNotifier.markAllAsRead();
-              } else if (val == 'test_all') {
+              } else if (val == 'test_all' &&
+                  widget.enableDevTestTools &&
+                  kDebugMode) {
                 _triggerTestAllNotifications(context, ref);
-              } else if (val == 'reset') {
+              } else if (val == 'reset' &&
+                  widget.enableDevTestTools &&
+                  kDebugMode) {
                 notifNotifier.resetToMockData();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -164,77 +185,134 @@ class _CustomerNotificationsScreenState
                   ],
                 ),
               ),
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                value: 'test_all',
-                child: Row(
-                  children: [
-                    const Icon(Icons.notifications_active_outlined, size: 18, color: BrandConfig.accentYellowDark),
-                    const SizedBox(width: 10),
-                    Text(strings.testAllNotifications),
-                  ],
+              if (widget.enableDevTestTools && kDebugMode) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'test_all',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.notifications_active_outlined, size: 18, color: BrandConfig.accentYellowDark),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          strings.testAllNotifications,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'reset',
-                child: Row(
-                  children: [
-                    const Icon(Icons.restart_alt_rounded, size: 18),
-                    const SizedBox(width: 10),
-                    Text(strings.resetMockNotifications),
-                  ],
+                PopupMenuItem(
+                  value: 'reset',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.restart_alt_rounded, size: 18),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          strings.resetMockNotifications,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           const SizedBox(width: 4),
         ],
       ),
-      child: Column(
-        children: [
-          // Category Filter Tabs
-          _buildFilterTabs(context, ref, notifState),
+      child: RefreshIndicator(
+        color: BrandConfig.accentYellowDark,
+        onRefresh: _handleRefresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // Category Filter Tabs
+            SliverToBoxAdapter(
+              child: _buildFilterTabs(context, ref, notifState),
+            ),
 
-          // Dedicated Local Notification Showcase & Testing Bar with All 7 Types
-          _buildTestNotificationsBar(context, ref),
+            // Dedicated Local Notification Showcase & Testing Bar with All 7 Types
+            if (widget.enableDevTestTools && kDebugMode)
+              SliverToBoxAdapter(
+                child: _buildTestNotificationsBar(context, ref),
+              ),
 
-          // Main Notifications Feed
-          Expanded(
-            child: filteredList.isEmpty
-                ? _buildEmptyState(context, ref, notifState.activeFilter)
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                    itemCount: filteredList.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) {
-                      final notif = filteredList[index];
-                      return NotificationCard(
-                        notification: notif,
-                        isMr: isMr,
-                        role: user?.role ?? _previewRole,
-                        onTap: () => _handleNotificationTap(context, ref, notif, user?.role),
-                        onDismiss: () {
-                          notifNotifier.clearNotification(notif.id);
-                        },
-                        onMarkAsRead: () {
-                          notifNotifier.markAsRead(notif.id);
-                        },
-                        onTestNotification: () {
-                          _handleTestNotificationAction(
-                            context,
-                            ref,
-                            model: notif,
-                            type: notif.type,
-                            role: _previewRole,
-                          );
-                        },
-                        onPrimaryAction: () => _handlePrimaryCardAction(context, ref, notif, user?.role),
-                        onSecondaryAction: () => _handleSecondaryCardAction(context, ref, notif, user?.role),
-                      );
-                    },
+            // Main Notifications Feed
+            if (notifState.isLoading)
+              const SliverToBoxAdapter(
+                child: AppSkeletonList(itemCount: 4),
+              )
+            else if (notifState.errorMessage != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: AppErrorRetryState(
+                    title: notifState.isOffline
+                        ? (isMr
+                            ? 'इंटरनेट कनेक्शन उपलब्ध नाही'
+                            : 'No internet connection')
+                        : (isMr
+                            ? 'सूचना लोड होऊ शकल्या नाहीत'
+                            : 'Failed to load notifications'),
+                    message: notifState.errorMessage!,
+                    retryLabel: isMr ? 'पुन्हा प्रयत्न करा' : 'Retry',
+                    isOffline: notifState.isOffline,
+                    onRetry: _handleRefresh,
                   ),
-          ),
-        ],
+                ),
+              )
+            else if (filteredList.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: _buildEmptyState(
+                    context,
+                    ref,
+                    notifState.activeFilter,
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                sliver: SliverList.separated(
+                  itemCount: filteredList.length,
+                  separatorBuilder: (context, index) => const SizedBox(height: 14),
+                  itemBuilder: (context, index) {
+                    final notif = filteredList[index];
+                    return NotificationCard(
+                      notification: notif,
+                      isMr: isMr,
+                      role: user?.role ?? _previewRole,
+                      onTap: () => _handleNotificationTap(context, ref, notif, user?.role),
+                      onDismiss: () {
+                        notifNotifier.clearNotification(notif.id);
+                      },
+                      onMarkAsRead: () {
+                        notifNotifier.markAsRead(notif.id);
+                      },
+                      onTestNotification: (widget.enableDevTestTools && kDebugMode)
+                          ? () {
+                              _handleTestNotificationAction(
+                                context,
+                                ref,
+                                model: notif,
+                                type: notif.type,
+                                role: _previewRole,
+                              );
+                            }
+                          : null,
+                      onPrimaryAction: () => _handlePrimaryCardAction(context, ref, notif, user?.role),
+                      onSecondaryAction: () => _handleSecondaryCardAction(context, ref, notif, user?.role),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -336,7 +414,7 @@ class _CustomerNotificationsScreenState
               decoration: BoxDecoration(
                 color: isSelected
                     ? BrandConfig.textPrimaryBlack
-                    : AppColors.surface,
+                    : context.elevatedAdaptive,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -344,7 +422,7 @@ class _CustomerNotificationsScreenState
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.bold,
-                  color: isSelected ? BrandConfig.accentYellow : AppColors.textMuted,
+                  color: isSelected ? BrandConfig.accentYellow : context.textMutedAdaptive,
                 ),
               ),
             ),
@@ -418,67 +496,79 @@ class _CustomerNotificationsScreenState
                 border: Border.all(color: BrandConfig.accentYellowDark.withOpacity(0.4)),
               ),
               child: Center(
-                child: Icon(emptyIcon, size: 36, color: BrandConfig.textPrimaryBlack),
+                child: Icon(
+                  emptyIcon,
+                  size: 36,
+                  color: context.isDarkMode
+                      ? BrandConfig.accentYellow
+                      : BrandConfig.textPrimaryBlack,
+                ),
               ),
             ),
             const SizedBox(height: 18),
             Text(
               emptyTitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16.5,
-                color: BrandConfig.textPrimaryBlack,
+                color: context.textPrimaryAdaptive,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               emptySubtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.35),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: context.textSecondaryAdaptive,
+                height: 1.35,
+              ),
             ),
-            const SizedBox(height: 22),
-            Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: BrandConfig.accentYellow,
-                    foregroundColor: BrandConfig.textPrimaryBlack,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            if (widget.enableDevTestTools && kDebugMode) ...[
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: BrandConfig.accentYellow,
+                      foregroundColor: BrandConfig.textPrimaryBlack,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    ),
+                    onPressed: () => _handleTestNotificationAction(
+                      context,
+                      ref,
+                      type: _selectedType,
+                      role: _previewRole,
+                    ),
+                    icon: const Icon(Icons.notifications_active_rounded, size: 16),
+                    label: Text(
+                      isMr ? 'चाचणी सूचना (Test)' : 'Test Notification',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
                   ),
-                  onPressed: () => _handleTestNotificationAction(
-                    context,
-                    ref,
-                    type: _selectedType,
-                    role: _previewRole,
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: context.textPrimaryAdaptive,
+                      side: const BorderSide(color: BrandConfig.accentYellowDark, width: 1.2),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    ),
+                    onPressed: () {
+                      notifier.resetToMockData();
+                    },
+                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                    label: Text(
+                      strings.resetMockNotifications,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
                   ),
-                  icon: const Icon(Icons.notifications_active_rounded, size: 16),
-                  label: Text(
-                    isMr ? 'चाचणी सूचना (Test)' : 'Test Notification',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.textPrimaryAdaptive,
-                    side: const BorderSide(color: BrandConfig.accentYellowDark, width: 1.2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  ),
-                  onPressed: () {
-                    notifier.resetToMockData();
-                  },
-                  icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                  label: Text(
-                    strings.resetMockNotifications,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -831,11 +921,25 @@ class _CustomerNotificationsScreenState
       case NotificationType.rideCompleted:
       case NotificationType.rideCancelled:
         final allRides = ref.read(rideRepositoryProvider).rides;
-        final matchedRide = allRides.firstWhere(
-          (r) => r.id == notification.rideId,
-          orElse: () => DemoData.initialRides.first,
-        );
-        context.push('/ride-detail', extra: matchedRide);
+        final matchedRide = notification.rideId == null
+            ? null
+            : allRides
+                .where((r) => r.id == notification.rideId)
+                .firstOrNull;
+        if (matchedRide != null) {
+          context.push('/ride-detail', extra: matchedRide);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ref.read(stringsProvider).isMr
+                    ? 'या राइडचा तपशील उपलब्ध नाही.'
+                    : 'Ride details unavailable.',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
         break;
 
       case NotificationType.systemAlert:
@@ -857,8 +961,24 @@ class _CustomerNotificationsScreenState
     switch (notification.type) {
       case NotificationType.newRideRequest:
         if (role == UserRole.driver) {
-          final driver = ref.read(currentDriverProvider) ?? DemoData.demoDriver;
-          ref.read(rideRepositoryProvider.notifier).driverAcceptRide(notification.rideId ?? 'RIDE-9021', driver);
+          final driver = ref.read(currentDriverProvider);
+          if (driver == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isMr
+                      ? 'राइड स्वीकारण्यासाठी चालक सत्र आवश्यक आहे.'
+                      : 'Active driver session required to accept rides.',
+                ),
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: AppColors.error,
+              ),
+            );
+            return;
+          }
+          final targetRideId = notification.rideId;
+          if (targetRideId == null || targetRideId.isEmpty) return;
+          ref.read(rideRepositoryProvider.notifier).driverAcceptRide(targetRideId, driver);
           context.push('/driver/active-ride');
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -885,11 +1005,23 @@ class _CustomerNotificationsScreenState
 
       case NotificationType.rideCompleted:
         final allRides = ref.read(rideRepositoryProvider).rides;
-        final matchedRide = allRides.firstWhere(
-          (r) => r.id == notification.rideId,
-          orElse: () => DemoData.initialRides.first,
-        );
-        context.push('/ride-detail', extra: matchedRide);
+        final matchedRide = notification.rideId == null
+            ? null
+            : allRides
+                .where((r) => r.id == notification.rideId)
+                .firstOrNull;
+        if (matchedRide != null) {
+          context.push('/ride-detail', extra: matchedRide);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isMr ? 'या राइडचा तपशील उपलब्ध नाही.' : 'Ride details unavailable.',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
         break;
 
       case NotificationType.rideCancelled:
@@ -932,10 +1064,28 @@ class _CustomerNotificationsScreenState
       case NotificationType.driverArriving:
       case NotificationType.driverArrived:
       case NotificationType.rideStarted:
+        final matchedRide = notification.rideId == null
+            ? null
+            : ref
+                .read(rideRepositoryProvider)
+                .rides
+                .where((r) => r.id == notification.rideId)
+                .firstOrNull;
         final phone = role == UserRole.driver
-            ? DemoData.demoCustomer.phone
-            : (notification.driverPhone ?? DemoData.demoDriver.phone);
-        _makePhoneCall(phone);
+            ? matchedRide?.customerPhone
+            : (notification.driverPhone ?? matchedRide?.driverPhone);
+        if (phone != null && phone.trim().isNotEmpty) {
+          _makePhoneCall(phone);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isMr ? 'फोन नंबर उपलब्ध नाही' : 'Phone number unavailable',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
         break;
 
       default:

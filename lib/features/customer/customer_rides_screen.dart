@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_state_widgets.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/rate_ride_dialog.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../core/widgets/status_badge.dart';
-import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/ride_model.dart';
 import '../../data/models/ride_rating_model.dart';
@@ -24,25 +24,27 @@ class CustomerRidesScreen extends ConsumerStatefulWidget {
 class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
   int _selectedFilterIndex = 0; // 0: All, 1: Completed, 2: Cancelled
 
+  Future<void> _onRefresh() async {
+    await ref.read(rideRepositoryProvider.notifier).fetchRides();
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
     final user = ref.watch(currentUserProvider);
-    final customerId = user?.id ?? DemoData.demoCustomer.id;
-    ref.watch(rideRepositoryProvider);
+    final rideState = ref.watch(rideRepositoryProvider);
     final rideRepo = ref.read(rideRepositoryProvider.notifier);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = theme.colorScheme.surface;
-    final onSurface = theme.colorScheme.onSurface;
-    final secondaryText =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
-    final mutedText = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
+    final isDark = context.isDarkMode;
+    final surfaceColor = context.surfaceAdaptive;
+    final onSurface = context.textPrimaryAdaptive;
+    final secondaryText = context.textSecondaryAdaptive;
+    final mutedText = context.textMutedAdaptive;
+    final borderColor = context.borderAdaptive;
 
     // Isolate rides specifically to this authenticated customer
-    final allCustomerRides = rideRepo.getRidesForCustomer(customerId);
+    final allCustomerRides =
+        user == null ? const <RideModel>[] : rideRepo.getRidesForCustomer(user.id);
 
     // Apply status filter
     List<RideModel> displayedRides;
@@ -62,7 +64,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
       child: Column(
         children: [
           // Filter Chips (All / Completed / Cancelled)
-          if (allCustomerRides.isNotEmpty)
+          if (rideState.errorMessage == null && allCustomerRides.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: SingleChildScrollView(
@@ -84,63 +86,119 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
               ),
             ),
 
-          // Rides List or Empty State
+          // Rides List, Error/Retry, or Empty State
           Expanded(
-            child: displayedRides.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: BrandConfig.accentYellow),
-                            ),
-                            child: const Center(
-                              child: AutoRickshawIcon(size: 44),
-                            ),
+            child: rideState.isLoading
+                ? const SingleChildScrollView(
+                    child: AppSkeletonList(itemCount: 4),
+                  )
+                : rideState.errorMessage != null
+                ? RefreshIndicator(
+                    color: BrandConfig.accentYellowDark,
+                    onRefresh: _onRefresh,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          child: AppErrorRetryState(
+                            title: rideState.isOffline
+                                ? (isMr
+                                    ? 'इंटरनेट कनेक्शन उपलब्ध नाही'
+                                    : 'No internet connection')
+                                : (isMr
+                                    ? 'प्रवास इतिहास लोड होऊ शकला नाही'
+                                    : 'Failed to load ride history'),
+                            message: rideState.errorMessage!,
+                            retryLabel: isMr ? 'पुन्हा प्रयत्न करा' : 'Retry',
+                            isOffline: rideState.isOffline,
+                            onRetry: _onRefresh,
                           ),
-                          const SizedBox(height: 16),
-                          Text(
-                            isMr ? 'कोणताही प्रवास इतिहास नाही' : 'No Ride History Yet',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            isMr
-                                ? 'तुम्ही धाराशिवमध्ये ऑटो बुक केल्यावर तुमचा प्रवास येथे दिसेल.'
-                                : 'Book an auto in Dharashiv to see your ride details here.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                          ),
-                          const SizedBox(height: 20),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: BrandConfig.accentYellow,
-                              foregroundColor: BrandConfig.textPrimaryBlack,
-                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            onPressed: () => context.go('/customer/home'),
-                            child: Text(
-                              isMr ? 'ऑटो बुक करा' : 'Book Auto Now',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    itemCount: displayedRides.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
+                : displayedRides.isEmpty
+                ? RefreshIndicator(
+                    color: BrandConfig.accentYellowDark,
+                    onRefresh: _onRefresh,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 80,
+                                    height: 80,
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? context.amberSurfaceAdaptive
+                                          : AppColors.primaryLight,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: isDark
+                                            ? BrandConfig.accentYellow.withValues(alpha: 0.7)
+                                            : BrandConfig.accentYellow,
+                                      ),
+                                    ),
+                                    child: const Center(
+                                      child: AutoRickshawIcon(size: 44),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    isMr ? 'कोणताही प्रवास इतिहास नाही' : 'No Ride History Yet',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 17,
+                                      color: onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    isMr
+                                        ? 'तुम्ही धाराशिवमध्ये ऑटो बुक केल्यावर तुमचा प्रवास येथे दिसेल.'
+                                        : 'Book an auto in Dharashiv to see your ride details here.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(fontSize: 13, color: secondaryText),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: BrandConfig.accentYellow,
+                                      foregroundColor: BrandConfig.textPrimaryBlack,
+                                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                    onPressed: () => context.go('/customer/home'),
+                                    child: Text(
+                                      isMr ? 'ऑटो बुक करा' : 'Book Auto Now',
+                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : RefreshIndicator(
+                    color: BrandConfig.accentYellowDark,
+                    onRefresh: _onRefresh,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      itemCount: displayedRides.length,
+                      separatorBuilder: (context, index) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
                       final ride = displayedRides[index];
                       final isLive = ride.status != RideStatus.rideCompleted &&
                           ride.status != RideStatus.cancelled;
@@ -238,7 +296,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                                       Container(
                                         width: 1.5,
                                         height: 22,
-                                        color: const Color(0xFFCED4DA),
+                                        color: borderColor,
                                       ),
                                       Container(
                                         width: 8,
@@ -282,7 +340,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              const Divider(height: 1),
+                              Divider(height: 1, color: borderColor),
                               const SizedBox(height: 10),
 
                               // Driver & Fare Info
@@ -474,6 +532,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
                       );
                     },
                   ),
+                ),
           ),
         ],
       ),
@@ -482,22 +541,18 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
 
   Widget _buildFilterChip(int index, String label) {
     final isSelected = _selectedFilterIndex == index;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return InkWell(
       onTap: () => setState(() => _selectedFilterIndex = index),
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected
-              ? BrandConfig.accentYellow
-              : (isDark ? AppColors.darkSurface : Colors.white),
+          color: isSelected ? BrandConfig.accentYellow : context.surfaceAdaptive,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected
                 ? BrandConfig.accentYellowDark
-                : (isDark ? AppColors.darkBorder : AppColors.border),
+                : context.borderAdaptive,
             width: isSelected ? 1.4 : 1,
           ),
         ),
@@ -508,7 +563,7 @@ class _CustomerRidesScreenState extends ConsumerState<CustomerRidesScreen> {
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
             color: isSelected
                 ? BrandConfig.textPrimaryBlack
-                : theme.colorScheme.onSurface,
+                : context.textPrimaryAdaptive,
           ),
         ),
       ),

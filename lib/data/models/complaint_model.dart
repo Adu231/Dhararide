@@ -50,4 +50,32 @@ class ComplaintModel {
       createdAt: createdAt ?? this.createdAt,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'userRole': userRole.name,
+        if (rideId != null) 'rideId': rideId,
+        'category': category,
+        'description': description,
+        'status': status.name,
+        if (adminNotes != null) 'adminNotes': adminNotes,
+        'createdAt': normalizeIsoUtcTimestamp(createdAt, fallbackToNow: true),
+      };
+
+  factory ComplaintModel.fromJson(Map<String, dynamic> json) {
+    return ComplaintModel(
+      id: (json['id'] as String?) ?? '',
+      userId: (json['userId'] as String?) ?? '',
+      userName: (json['userName'] as String?) ?? '',
+      userRole: UserRole.fromJson(json['userRole'] as String?),
+      rideId: json['rideId'] as String?,
+      category: (json['category'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      status: ComplaintStatus.fromJson(json['status'] as String?),
+      adminNotes: json['adminNotes'] as String?,
+      createdAt: normalizeIsoUtcTimestamp(json['createdAt'] as String?),
+    );
+  }
 }

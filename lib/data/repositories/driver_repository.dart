@@ -66,6 +66,18 @@ class DriverRepositoryNotifier extends Notifier<List<DriverModel>> {
     }).toList();
   }
 
+  /// Updates ONLY the driver's display name; phone, vehicle, and KYC fields are immutable here.
+  void updateDriverName(String driverId, String trimmedName) {
+    final cleanName = trimmedName.trim();
+    if (cleanName.isEmpty) return;
+    state = state.map((d) {
+      if (d.id == driverId) {
+        return d.copyWith(name: cleanName);
+      }
+      return d;
+    }).toList();
+  }
+
   DriverModel? getDriverByUserId(String userId) {
     try {
       return state.firstWhere((d) => d.userId == userId);

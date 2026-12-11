@@ -41,4 +41,10 @@ extension DharRideThemeContext on BuildContext {
       isDarkMode ? AppColors.darkTextMuted : AppColors.textMuted;
   Color get borderAdaptive =>
       isDarkMode ? AppColors.darkBorder : AppColors.border;
+  Color get amberSurfaceAdaptive =>
+      isDarkMode ? const Color(0xFF2B2410) : const Color(0xFFFFF8E1);
+  Color get amberAccentAdaptive =>
+      isDarkMode ? BrandConfig.accentYellow : BrandConfig.accentYellowDark;
+  Color get successAdaptive =>
+      isDarkMode ? const Color(0xFF81C784) : AppColors.success;
 }

@@ -1,25 +1,66 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Server, ShieldCheck, User } from 'lucide-react';
+import { LogOut, RefreshCw, Server, ShieldCheck, User } from 'lucide-react';
+import { ErrorState, TableSkeleton } from '../components/ui/CommonUI';
 import { useAuth } from '../context/AuthContext';
 
 export const SettingsPage: React.FC = () => {
-  const { admin, isLiveBackend, logout } = useAuth();
+  const { admin, isCheckingSession, isLiveBackend, logout } = useAuth();
   const navigate = useNavigate();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
   };
 
+  const handleRetry = () => {
+    setLoadError(null);
+    if (!admin) {
+      navigate('/login');
+      return;
+    }
+    setIsRefreshing(true);
+    window.setTimeout(() => {
+      setIsRefreshing(false);
+    }, 250);
+  };
+
   return (
     <div className="space-y-5 max-w-3xl">
-      <div>
-        <h1 className="text-xl font-black text-[#111111]">Admin Settings</h1>
-        <p className="text-xs text-gray-500">
-          Manage administrator profile, authentication configuration, and backend integration
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-black text-[#111111]">Admin Settings</h1>
+          <p className="text-xs text-gray-500">
+            Manage administrator profile, authentication configuration, and backend integration
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleRetry}
+          disabled={isCheckingSession || isRefreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
+
+      {isCheckingSession || isRefreshing ? (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <TableSkeleton rows={3} />
+        </div>
+      ) : loadError || !admin ? (
+        <ErrorState
+          message={
+            loadError ||
+            'Unable to load administrator settings. Please verify your active session and retry.'
+          }
+          onRetry={handleRetry}
+        />
+      ) : (
+        <>
 
       {/* Admin Profile */}
       <div className="bg-white p-5 rounded-2xl border border-gray-200 space-y-4">
@@ -79,6 +120,8 @@ export const SettingsPage: React.FC = () => {
           <LogOut className="w-4 h-4" /> Log Out
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 };

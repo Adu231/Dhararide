@@ -1,12 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { UserModel } from '../types/dharride';
 import { adminService, TwoFactorChallengeResponse } from '../services/adminService';
-import { isLiveBackendConfigured } from '../services/apiClient';
+import {
+  isDevelopmentMode,
+  isLiveBackendConfigured,
+} from '../services/apiClient';
 
 interface AuthContextValue {
   admin: UserModel | null;
   isCheckingSession: boolean;
   isLiveBackend: boolean;
+  isDemoAuthAllowed: boolean;
   login: (identifier: string, credential: string) => Promise<void>;
   requestLoginChallenge: (
     identifier: string,
@@ -24,6 +28,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [admin, setAdmin] = useState<UserModel | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState<boolean>(true);
   const isLiveBackend = isLiveBackendConfigured();
+  const isDemoAuthAllowed = !isLiveBackend && isDevelopmentMode();
 
   useEffect(() => {
     let active = true;
@@ -54,6 +59,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const completeDevelopmentDemoLogin = async (identifier: string) => {
+    if (!isDemoAuthAllowed) {
+      throw new Error('Development demo bypass is disabled in production builds.');
+    }
     const res = await adminService.completeDevelopmentDemoLogin(identifier);
     setAdmin(res.admin);
   };
@@ -73,6 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         admin,
         isCheckingSession,
         isLiveBackend,
+        isDemoAuthAllowed,
         login,
         requestLoginChallenge,
         verifyLoginOtp,

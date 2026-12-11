@@ -11,11 +11,13 @@ import {
   LogOut,
   MonitorSmartphone,
   Phone,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
+import { ErrorState, TableSkeleton } from '../components/ui/CommonUI';
 import { useAuth } from '../context/AuthContext';
 
 interface PasswordStrength {
@@ -47,7 +49,20 @@ function evaluatePasswordStrength(password: string): PasswordStrength {
 }
 
 export const AccountSettingsPage: React.FC = () => {
-  const { admin, isLiveBackend, updateAdminProfilePreview } = useAuth();
+  const { admin, isCheckingSession, isLiveBackend, updateAdminProfilePreview } = useAuth();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const handleRetryAccountLoad = () => {
+    setLoadError(null);
+    setIsRefreshing(true);
+    window.setTimeout(() => {
+      if (!admin) {
+        setLoadError('Unable to load administrator account details. Please try again.');
+      }
+      setIsRefreshing(false);
+    }, 250);
+  };
 
   // Profile Edit State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -169,14 +184,40 @@ export const AccountSettingsPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl">
       {/* Header */}
-      <div>
-        <h1 className="text-xl font-black text-[#111111]">
-          Account Settings &amp; Security
-        </h1>
-        <p className="text-xs text-gray-500">
-          Manage your Admin profile, password requirements, and mandatory Two-Factor Authentication
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-black text-[#111111]">
+            Account Settings &amp; Security
+          </h1>
+          <p className="text-xs text-gray-500">
+            Manage your Admin profile, password requirements, and mandatory Two-Factor Authentication
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleRetryAccountLoad}
+          disabled={isCheckingSession || isRefreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
+
+      {isCheckingSession || isRefreshing ? (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <TableSkeleton rows={4} />
+        </div>
+      ) : loadError || !admin ? (
+        <ErrorState
+          message={
+            loadError ||
+            'Unable to load administrator account details. Please check your session and retry.'
+          }
+          onRetry={handleRetryAccountLoad}
+        />
+      ) : (
+        <>
 
       {/* Backend Integration Honest Notice */}
       {!isLiveBackend && (
@@ -647,6 +688,8 @@ export const AccountSettingsPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

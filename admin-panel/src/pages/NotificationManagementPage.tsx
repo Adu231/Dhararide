@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   CalendarClock,
@@ -8,6 +8,7 @@ import {
   FileEdit,
   Info,
   Megaphone,
+  RefreshCw,
   Search,
   Send,
   Trash2,
@@ -15,17 +16,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { EmptyState, ErrorState, TableSkeleton } from '../components/ui/CommonUI';
+import { adminService } from '../services/adminService';
+import { isLiveBackendConfigured } from '../services/apiClient';
 import {
   AdminPushNotificationRecord,
   PushNotificationStatus,
   PushNotificationType,
   PushTargetAudience,
 } from '../types/dharride';
-import {
-  addLocalPushNotification,
-  deleteLocalPushNotification,
-  loadLocalPushNotifications,
-} from '../services/pushNotificationStorage';
 
 const NOTIFICATION_TYPE_OPTIONS: { value: PushNotificationType; label: string }[] = [
   { value: 'general_announcement', label: 'General Announcement' },
@@ -74,18 +73,49 @@ function getAudienceLabel(audience: PushTargetAudience): string {
   }
 }
 
-export const NotificationManagementPage: React.FC = () => {
-  const [records, setRecords] = useState<AdminPushNotificationRecord[]>(() =>
-    loadLocalPushNotifications()
+export interface NotificationManagementService {
+  getPushNotifications: () => Promise<AdminPushNotificationRecord[]>;
+  createPushNotification: (
+    record: AdminPushNotificationRecord
+  ) => Promise<AdminPushNotificationRecord[]>;
+  deletePushNotification: (id: string) => Promise<AdminPushNotificationRecord[]>;
+}
+
+export interface NotificationManagementPageProps {
+  service?: NotificationManagementService;
+  initialState?: {
+    loading?: boolean;
+    error?: string | null;
+    records?: AdminPushNotificationRecord[];
+    targetAudience?: PushTargetAudience;
+  };
+}
+
+export const NotificationManagementPage: React.FC<NotificationManagementPageProps> = ({
+  service = adminService,
+  initialState,
+}) => {
+  const [records, setRecords] = useState<AdminPushNotificationRecord[]>(
+    () => initialState?.records ?? []
   );
+  const [loading, setLoading] = useState<boolean>(
+    initialState?.loading ?? (initialState?.records === undefined && !initialState?.error)
+  );
+  const [loadError, setLoadError] = useState<string | null>(initialState?.error ?? null);
+  const [actionError, setActionError] = useState<{
+    message: string;
+    retry: () => void;
+  } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Compose form state
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [notificationType, setNotificationType] =
     useState<PushNotificationType>('general_announcement');
-  const [targetAudience, setTargetAudience] =
-    useState<PushTargetAudience>('all_users');
+  const [targetAudience, setTargetAudience] = useState<PushTargetAudience>(
+    initialState?.targetAudience ?? 'all_users'
+  );
   const [specificUserQuery, setSpecificUserQuery] = useState('');
   const [deepLink, setDeepLink] = useState('');
   const [scheduleMode, setScheduleMode] = useState<'send_now' | 'schedule'>('send_now');
@@ -96,6 +126,26 @@ export const NotificationManagementPage: React.FC = () => {
   const [previewRecord, setPreviewRecord] =
     useState<AdminPushNotificationRecord | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>('all');
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await service.getPushNotifications();
+      setRecords(data);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Failed to load notification records.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [service]);
+
+  useEffect(() => {
+    if (initialState) return;
+    void loadNotifications();
+  }, [initialState, loadNotifications]);
 
   const summary = useMemo(() => {
     return {
@@ -118,7 +168,9 @@ export const NotificationManagementPage: React.FC = () => {
 
   const showNotice = (msg: string) => {
     setNoticeMessage(msg);
-    window.setTimeout(() => setNoticeMessage(null), 4000);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => setNoticeMessage(null), 4000);
+    }
   };
 
   const clearForm = () => {
@@ -131,6 +183,7 @@ export const NotificationManagementPage: React.FC = () => {
     setScheduleMode('send_now');
     setScheduledFor('');
     setFormError(null);
+    setActionError(null);
   };
 
   const buildDraftRecord = (
@@ -161,7 +214,7 @@ export const NotificationManagementPage: React.FC = () => {
     }
     if (targetAudience === 'specific_user' && !specificUserQuery.trim()) {
       setFormError(
-        'Enter a user phone number, name, or ID for Specific User targeting.'
+        'Enter a user reference ID or mobile number for Specific User targeting (directory search requires /api/admin/users/search).'
       );
       return false;
     }
@@ -173,25 +226,51 @@ export const NotificationManagementPage: React.FC = () => {
     return true;
   };
 
+  const persistNotificationRecord = async (record: AdminPushNotificationRecord) => {
+    setIsSubmitting(true);
+    setActionError(null);
+    try {
+      const updated = await service.createPushNotification(record);
+      setRecords(updated);
+
+      const live = isLiveBackendConfigured();
+      if (record.status === 'published_preview') {
+        showNotice(
+          live
+            ? 'Notification request submitted to backend API.'
+            : 'Saved as a local preview record only. Real push delivery requires backend + FCM integration.'
+        );
+      } else if (record.status === 'scheduled') {
+        showNotice(
+          live
+            ? 'Scheduled notification saved to backend.'
+            : 'Scheduled notification saved locally for preview. Backend scheduler is pending.'
+        );
+      } else {
+        showNotice(
+          live
+            ? 'Notification draft saved.'
+            : 'Notification draft saved locally.'
+        );
+      }
+    } catch (err) {
+      setActionError({
+        message:
+          err instanceof Error ? err.message : 'Failed to save notification record.',
+        retry: () => {
+          void persistNotificationRecord(record);
+        },
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSaveRecord = (status: PushNotificationStatus) => {
     const isSchedule = status === 'scheduled';
     if (!validateForSave(isSchedule)) return;
-
     const record = buildDraftRecord(status);
-    const updated = addLocalPushNotification(record);
-    setRecords(updated);
-
-    if (status === 'published_preview') {
-      showNotice(
-        'Saved as a local preview record only. Real push delivery requires backend + FCM integration.'
-      );
-    } else if (status === 'scheduled') {
-      showNotice(
-        'Scheduled notification saved locally for preview. Backend scheduler is pending.'
-      );
-    } else {
-      showNotice('Notification draft saved locally.');
-    }
+    void persistNotificationRecord(record);
   };
 
   const handlePreview = () => {
@@ -199,18 +278,44 @@ export const NotificationManagementPage: React.FC = () => {
     setPreviewRecord(buildDraftRecord('draft'));
   };
 
-  const handleDeleteRecord = (id: string) => {
-    setRecords(deleteLocalPushNotification(id));
+  const handleDeleteRecord = async (id: string) => {
+    setIsSubmitting(true);
+    setActionError(null);
+    try {
+      const updated = await service.deletePushNotification(id);
+      setRecords(updated);
+    } catch (err) {
+      setActionError({
+        message:
+          err instanceof Error ? err.message : 'Failed to delete notification record.',
+        retry: () => {
+          void handleDeleteRecord(id);
+        },
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-5 max-w-6xl">
       {/* Header */}
-      <div>
-        <h1 className="text-xl font-black text-[#111111]">Notification Management</h1>
-        <p className="text-xs text-gray-500">
-          Compose role-targeted push notifications, preview mobile cards, and manage notification records
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-black text-[#111111]">Notification Management</h1>
+          <p className="text-xs text-gray-500">
+            Compose role-targeted push notifications, preview mobile cards, and manage notification records
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadNotifications()}
+          disabled={loading || isSubmitting}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
 
       {/* Frontend-Only Honest Banner */}
@@ -220,6 +325,10 @@ export const NotificationManagementPage: React.FC = () => {
           <span className="font-black">Frontend Preview Mode (Local Only):</span> Backend APIs and Firebase Cloud Messaging (FCM) are not yet connected. Actions below create local preview/draft/scheduled records only—no real push notifications are delivered to devices.
         </div>
       </div>
+
+      {actionError && (
+        <ErrorState message={actionError.message} onRetry={actionError.retry} />
+      )}
 
       {noticeMessage && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center gap-2.5 text-xs font-bold text-emerald-800">
@@ -320,17 +429,25 @@ export const NotificationManagementPage: React.FC = () => {
           </div>
 
           {targetAudience === 'specific_user' && (
-            <div className="mt-3 p-3.5 rounded-xl bg-[#F8F9FA] border border-gray-200 space-y-2">
-              <label className="block text-[11px] font-bold text-[#111111]">
-                Specific User Lookup (Prepared for Backend Search)
-              </label>
+            <div className="mt-3 p-3.5 rounded-xl bg-[#F8F9FA] border border-gray-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[11px] font-bold text-[#111111]">
+                  Specific User Picker (Unavailable Pending Backend)
+                </label>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">
+                  Requires /api/admin/users/search
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-600 leading-relaxed">
+                Live user directory search is unavailable until <code className="bg-white px-1 py-0.5 rounded border border-gray-200 text-[#111111]">GET /api/admin/users/search</code> is connected. No fake search suggestions are generated. Enter a known user ID or mobile number below for local draft preview reference.
+              </p>
               <div className="relative">
                 <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={specificUserQuery}
                   onChange={(e) => setSpecificUserQuery(e.target.value)}
-                  placeholder="Enter user phone, name, or User ID (e.g. CUST-101 or +91 98765...)"
+                  placeholder="Reference user phone or ID (e.g. CUST-101 or 9822012345)"
                   className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs text-[#111111] focus:outline-none focus:border-[#FFC107]"
                 />
               </div>
@@ -477,8 +594,9 @@ export const NotificationManagementPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={() => handleSaveRecord('draft')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#111111] hover:bg-gray-50 disabled:opacity-50"
             >
               <FileEdit className="w-3.5 h-3.5" /> Save as Draft
             </button>
@@ -486,16 +604,18 @@ export const NotificationManagementPage: React.FC = () => {
             {scheduleMode === 'schedule' ? (
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleSaveRecord('scheduled')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#111111] text-[#FFC107] text-xs font-black hover:bg-black/90"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#111111] text-[#FFC107] text-xs font-black hover:bg-black/90 disabled:opacity-50"
               >
                 <Clock className="w-3.5 h-3.5" /> Schedule Notification
               </button>
             ) : (
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleSaveRecord('published_preview')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFC107] text-[#111111] text-xs font-black hover:bg-[#FFB300]"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFC107] text-[#111111] text-xs font-black hover:bg-[#FFB300] disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" /> Send Now (Preview)
               </button>
@@ -541,15 +661,17 @@ export const NotificationManagementPage: React.FC = () => {
           </div>
         </div>
 
-        {filteredRecords.length === 0 ? (
-          <div className="p-10 text-center space-y-1.5">
-            <div className="text-sm font-bold text-[#111111]">
-              No notification records yet
-            </div>
-            <p className="text-xs text-gray-500">
-              Compose a notification above to save a draft, schedule, or local preview record.
-            </p>
+        {loading ? (
+          <TableSkeleton rows={4} />
+        ) : loadError ? (
+          <div className="p-4">
+            <ErrorState message={loadError} onRetry={() => void loadNotifications()} />
           </div>
+        ) : filteredRecords.length === 0 ? (
+          <EmptyState
+            title="No notification records yet"
+            subtitle="Compose a notification above to save a draft, schedule, or local preview record."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -613,8 +735,9 @@ export const NotificationManagementPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteRecord(rec.id)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 text-[11px] font-bold text-red-600 hover:bg-red-50"
+                        disabled={isSubmitting}
+                        onClick={() => void handleDeleteRecord(rec.id)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 text-[11px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-50"
                         title="Delete local record"
                       >
                         <Trash2 className="w-3 h-3" />

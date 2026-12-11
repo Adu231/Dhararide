@@ -176,5 +176,59 @@ void main() {
       expect(find.text('9422054321'), findsOneWidget);
       expect(find.text('Customer Account Connected: Sachin Patil (+91 9422054321)'), findsOneWidget);
     });
+
+    test('DriverModel and DriverDocuments round-trip JSON consistently with driverProfilePhoto and isSuspended', () {
+      final nowUtc = DateTime.utc(2026, 12, 1, 10, 30);
+      final photoItem = DriverDocumentItem(
+        type: DocumentType.driverProfilePhoto,
+        fileName: 'driver_profile.jpg',
+        fileSizeBytes: 512000,
+        uploadedAt: nowUtc,
+        isMasked: false,
+        secureStorageKey: 'private/drivers/drv_99/profile.jpg',
+        mimeType: 'image/jpeg',
+      );
+      final docs = DriverDocuments(
+        driverPhoto: photoItem,
+        documentConsentGiven: true,
+        consentTimestamp: nowUtc,
+      );
+      final driver = DriverModel(
+        id: 'drv_99',
+        userId: 'usr_driv_99',
+        name: 'Kiran Shinde',
+        phone: '9876543210',
+        autoNumber: 'MH-25-XY-1234',
+        upiId: 'kiran@upi',
+        verificationStatus: DriverVerificationStatus.approved,
+        rejectionReason: null,
+        isSuspended: true,
+        availability: DriverAvailability.offline,
+        lastLocationUpdate: nowUtc,
+        createdAt: '2026-12-01',
+        documents: docs,
+      );
+
+      final json = driver.toJson();
+      expect(json['isSuspended'], isTrue);
+      expect(json['verificationStatus'], 'approved');
+      expect((json['createdAt'] as String).endsWith('Z'), isTrue);
+      expect((json['documents'] as Map)['driverPhoto']['type'], 'driverProfilePhoto');
+
+      final parsed = DriverModel.fromJson(json);
+      expect(parsed.verificationStatus, DriverVerificationStatus.approved);
+      expect(parsed.isSuspended, isTrue);
+      expect(parsed.isAccountSuspended, isTrue);
+      expect(parsed.isKycApproved, isFalse);
+      expect(parsed.documents?.driverPhoto?.type, DocumentType.driverProfilePhoto);
+      expect(parsed.documents?.driverPhoto?.mimeType, 'image/jpeg');
+
+      // Also accepts 'driverProfilePhoto' key slot seamlessly
+      final fromAltSlot = DriverDocuments.fromJson({
+        'driverProfilePhoto': photoItem.toJson(),
+        'documentConsentGiven': true,
+      });
+      expect(fromAltSlot.driverPhoto?.type, DocumentType.driverProfilePhoto);
+    });
   });
 }

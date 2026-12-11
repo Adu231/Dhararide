@@ -413,15 +413,17 @@ class LocalNotificationService {
 
     final NotificationDetails details = NotificationDetails(android: androidDetails);
 
+    final activeUser = _container?.read(currentUserProvider);
+    final activeDriver = _container?.read(currentDriverProvider);
     final Map<String, dynamic> payloadMap = {
       'id': notification.id,
       'type': notification.type.name,
       'role': role.name,
-      'rideId': notification.rideId ?? 'RIDE-9021',
-      'driverName': notification.driverName ?? DemoData.demoDriver.name,
-      'driverPhone': notification.driverPhone ?? DemoData.demoDriver.phone,
-      'customerPhone': DemoData.demoCustomer.phone,
-      'autoNumber': notification.autoNumber ?? DemoData.demoDriver.autoNumber,
+      'rideId': notification.rideId ?? '',
+      'driverName': notification.driverName ?? activeDriver?.name ?? 'Driver',
+      'driverPhone': notification.driverPhone ?? activeDriver?.phone ?? '',
+      'customerPhone': activeUser?.phone ?? '',
+      'autoNumber': notification.autoNumber ?? activeDriver?.autoNumber ?? '',
       'fare': notification.fare ?? 20.0,
       'pickup': notification.pickupAddress ?? 'Dharashiv Central Bus Stand',
       'destination': notification.destinationAddress ?? 'Government Civil Hospital',
@@ -838,9 +840,10 @@ class LocalNotificationService {
       };
     }
 
-    final driverName = notification.driverName ?? DemoData.demoDriver.name;
-    final autoNumber = notification.autoNumber ?? DemoData.demoDriver.autoNumber;
-    final customerName = DemoData.demoCustomer.name;
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final autoNumber = notification.autoNumber ?? '';
+    final customerName = _container?.read(currentUserProvider)?.name ??
+        (isMr ? 'प्रवासी' : 'Passenger');
     final fare = (notification.fare ?? 20.0).toStringAsFixed(0);
     final pickup = notification.pickupAddress ?? 'Dharashiv Central Bus Stand';
     final drop = notification.destinationAddress ?? 'Government Civil Hospital';
@@ -876,7 +879,9 @@ class LocalNotificationService {
 
     final personText = role == UserRole.driver
         ? (isMr ? '👤 प्रवासी: $customerName' : '👤 Passenger: $customerName')
-        : (isMr ? '👤 चालक: $driverName ($autoNumber)' : '👤 Driver: $driverName ($autoNumber)');
+        : (autoNumber.isNotEmpty
+            ? (isMr ? '👤 चालक: $driverName ($autoNumber)' : '👤 Driver: $driverName ($autoNumber)')
+            : (isMr ? '👤 चालक: $driverName' : '👤 Driver: $driverName'));
 
     final pickupText = isMr ? '📍 पिकअप: $pickup' : '📍 Pickup: $pickup';
     final dropText = isMr ? '🏁 ड्रॉप: $drop' : '🏁 Drop: $drop';
@@ -904,9 +909,10 @@ class LocalNotificationService {
     required bool isMr,
     required NotificationModel notification,
   }) {
-    final driverName = notification.driverName ?? DemoData.demoDriver.name;
-    final autoNumber = notification.autoNumber ?? DemoData.demoDriver.autoNumber;
-    final customerName = DemoData.demoCustomer.name;
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final autoNumber = notification.autoNumber ?? '';
+    final customerName = _container?.read(currentUserProvider)?.name ??
+        (isMr ? 'प्रवासी' : 'Passenger');
     final fare = (notification.fare ?? 20.0).toStringAsFixed(0);
     final pickup = notification.pickupAddress ?? 'Dharashiv Central Bus Stand';
     final drop = notification.destinationAddress ?? 'Government Civil Hospital';
@@ -1073,9 +1079,9 @@ class LocalNotificationService {
     final String notificationId = data['id'] as String? ?? 'notif';
     final String typeName = data['type'] as String? ?? '';
     final String roleName = data['role'] as String? ?? '';
-    final String rideId = data['rideId'] as String? ?? 'RIDE-9021';
-    final String driverPhone = data['driverPhone'] as String? ?? DemoData.demoDriver.phone;
-    final String customerPhone = data['customerPhone'] as String? ?? DemoData.demoCustomer.phone;
+    final String rideId = data['rideId'] as String? ?? '';
+    final String driverPhone = data['driverPhone'] as String? ?? '';
+    final String customerPhone = data['customerPhone'] as String? ?? '';
 
     // Mark as read in repository
     if (_container != null) {
@@ -1093,11 +1099,19 @@ class LocalNotificationService {
 
     // 1. Phone Call Actions (Call Driver / Call Customer)
     if (actionId == actionCallDriver) {
+      if (driverPhone.trim().isEmpty) {
+        _showFeedbackSnackBar('Driver phone unavailable.');
+        return;
+      }
       await _makePhoneCall(driverPhone);
       _navigateTo('/customer/active-ride');
       _showFeedbackSnackBar('Calling driver ($driverPhone)...');
       return;
     } else if (actionId == actionCallCustomer) {
+      if (customerPhone.trim().isEmpty) {
+        _showFeedbackSnackBar('Customer phone unavailable.');
+        return;
+      }
       await _makePhoneCall(customerPhone);
       _navigateTo('/driver/active-ride');
       _showFeedbackSnackBar('Calling customer ($customerPhone)...');
@@ -1107,7 +1121,11 @@ class LocalNotificationService {
     // 2. Accept Ride Action (Driver)
     if (actionId == actionAcceptRide) {
       if (_container != null) {
-        final driver = _container!.read(currentDriverProvider) ?? DemoData.demoDriver;
+        final driver = _container!.read(currentDriverProvider);
+        if (driver == null || rideId.isEmpty) {
+          _showFeedbackSnackBar('Driver session required to accept rides.');
+          return;
+        }
         _container!.read(rideRepositoryProvider.notifier).driverAcceptRide(rideId, driver);
       }
       _navigateTo('/driver/active-ride');

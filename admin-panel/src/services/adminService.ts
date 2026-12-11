@@ -1,5 +1,7 @@
 import {
   AdminNotification,
+  AdminPushNotificationRecord,
+  AppUpdateConfig,
   BackupAuditLog,
   BackupRecord,
   BackupScheduleConfig,
@@ -8,11 +10,28 @@ import {
   DashboardStats,
   DriverModel,
   ReportEntityType,
+  ReviewModerationStatus,
   RideModel,
   UserModel,
 } from '../types/dharride';
-import { apiRequest, isLiveBackendConfigured, setInMemoryToken } from './apiClient';
+import {
+  apiRequest,
+  isDevelopmentMode,
+  isLiveBackendConfigured,
+  setInMemoryToken,
+} from './apiClient';
+import {
+  DEFAULT_APP_UPDATE_PREVIEW,
+  loadLocalAppUpdateConfig,
+  resetLocalAppUpdateConfig,
+  saveLocalAppUpdateConfig,
+} from './appUpdateStorage';
 import { mockStore } from './mockAdapter';
+import {
+  addLocalPushNotification,
+  deleteLocalPushNotification,
+  loadLocalPushNotifications,
+} from './pushNotificationStorage';
 
 export interface AdminLoginResponse {
   admin: UserModel;
@@ -41,14 +60,20 @@ export const adminService = {
       return res;
     }
 
-    // Transparent Demo/Offline Mode verification against DharRide DemoData schema
+    if (!isDevelopmentMode()) {
+      throw new Error(
+        'Live backend API is required for Admin authentication in production.'
+      );
+    }
+
+    // Transparent Dev-Only Mode verification against local MockAdapterStore
     await new Promise((r) => setTimeout(r, 350));
     const clean = phoneOrEmail.trim().toLowerCase();
     const admin = mockStore.users.find(
       (u) => u.role === 'admin' && (u.phone === clean || u.email?.toLowerCase() === clean)
     );
     if (!admin || credential.trim().length < 4) {
-      throw new Error('Invalid Admin credentials. Demo: phone 9999900000 or admin@dharride.in with OTP/PIN 1234.');
+      throw new Error('Invalid Admin credentials.');
     }
     const token = `demo_admin_session_${Date.now()}`;
     setInMemoryToken(token);
@@ -70,15 +95,19 @@ export const adminService = {
       });
     }
 
+    if (!isDevelopmentMode()) {
+      throw new Error(
+        'Live backend API is required for Admin 2FA login in production.'
+      );
+    }
+
     await new Promise((r) => setTimeout(r, 300));
     const clean = phoneOrEmail.trim().toLowerCase();
     const admin = mockStore.users.find(
       (u) => u.role === 'admin' && (u.phone === clean || u.email?.toLowerCase() === clean)
     );
     if (!admin || password.trim().length < 4) {
-      throw new Error(
-        'Invalid Admin credentials. Demo: 9999900000 or admin@dharride.in with password/PIN (min 4 chars).'
-      );
+      throw new Error('Invalid Admin credentials.');
     }
     const maskedPhone = `+91 ${admin.phone.slice(0, 2)}••••${admin.phone.slice(-4)}`;
     return {
@@ -135,15 +164,17 @@ export const adminService = {
   async completeDevelopmentDemoLogin(
     phoneOrEmail: string
   ): Promise<AdminLoginResponse> {
-    if (isLiveBackendConfigured()) {
-      throw new Error('Development demo bypass is disabled when live backend is active.');
+    if (!isDevelopmentMode() || isLiveBackendConfigured()) {
+      throw new Error(
+        'Development demo login is strictly disabled in production or when live backend is active.'
+      );
     }
     const clean = phoneOrEmail.trim().toLowerCase();
     const admin = mockStore.users.find(
       (u) => u.role === 'admin' && (u.phone === clean || u.email?.toLowerCase() === clean)
     );
     if (!admin) {
-      throw new Error('Demo Admin account not found.');
+      throw new Error('Admin account not found in development store.');
     }
     const token = `demo_admin_session_${Date.now()}`;
     setInMemoryToken(token);
@@ -277,6 +308,20 @@ export const adminService = {
       return apiRequest<RideModel[]>('/api/admin/rides');
     }
     return [...mockStore.rides];
+  },
+
+  async moderateRideReview(
+    rideId: string,
+    status: ReviewModerationStatus,
+    note?: string
+  ): Promise<RideModel> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<RideModel>(`/api/admin/rides/${rideId}/review-moderation`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, note }),
+      });
+    }
+    return mockStore.moderateRideReview(rideId, status, note);
   },
 
   async getComplaints(): Promise<ComplaintModel[]> {
@@ -506,6 +551,74 @@ export const adminService = {
       return [];
     }
     return apiRequest<BackupAuditLog[]>('/api/admin/backups/audit-logs');
+  },
+
+  // --- Admin Push Notification Management ---
+  async getPushNotifications(): Promise<AdminPushNotificationRecord[]> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
+    }
+    return loadLocalPushNotifications();
+  },
+
+  async createPushNotification(
+    record: AdminPushNotificationRecord
+  ): Promise<AdminPushNotificationRecord[]> {
+    if (isLiveBackendConfigured()) {
+      await apiRequest<AdminPushNotificationRecord>('/api/admin/push-notifications', {
+        method: 'POST',
+        body: JSON.stringify(record),
+      });
+      return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
+    }
+    return addLocalPushNotification(record);
+  },
+
+  async deletePushNotification(id: string): Promise<AdminPushNotificationRecord[]> {
+    if (isLiveBackendConfigured()) {
+      await apiRequest(`/api/admin/push-notifications/${id}`, { method: 'DELETE' });
+      return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
+    }
+    return deleteLocalPushNotification(id);
+  },
+
+  // --- App Update Management ---
+  async getAppUpdateConfig(): Promise<AppUpdateConfig | null> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<AppUpdateConfig | null>('/api/admin/app-update');
+    }
+    return loadLocalAppUpdateConfig();
+  },
+
+  async saveAppUpdateConfig(
+    config: Omit<AppUpdateConfig, 'updatedAt' | 'source'>
+  ): Promise<AppUpdateConfig> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<AppUpdateConfig>('/api/admin/app-update', {
+        method: 'PUT',
+        body: JSON.stringify(config),
+      });
+    }
+    return saveLocalAppUpdateConfig(config);
+  },
+
+  async resetAppUpdateConfig(): Promise<AppUpdateConfig> {
+    if (isLiveBackendConfigured()) {
+      return apiRequest<AppUpdateConfig>('/api/admin/app-update', {
+        method: 'PUT',
+        body: JSON.stringify({
+          latestVersionName: DEFAULT_APP_UPDATE_PREVIEW.latestVersionName,
+          latestVersionCode: DEFAULT_APP_UPDATE_PREVIEW.latestVersionCode,
+          minSupportedVersionCode: DEFAULT_APP_UPDATE_PREVIEW.minSupportedVersionCode,
+          updateType: DEFAULT_APP_UPDATE_PREVIEW.updateType,
+          title: DEFAULT_APP_UPDATE_PREVIEW.title,
+          description: DEFAULT_APP_UPDATE_PREVIEW.description,
+          releaseNotes: DEFAULT_APP_UPDATE_PREVIEW.releaseNotes,
+          enabled: DEFAULT_APP_UPDATE_PREVIEW.enabled,
+        }),
+      });
+    }
+    return resetLocalAppUpdateConfig();
   },
 };
 

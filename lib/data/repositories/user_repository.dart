@@ -88,6 +88,30 @@ class UserRepositoryNotifier extends Notifier<List<UserModel>> {
       return u;
     }).toList();
   }
+
+  /// Updates a customer's display name in local state without altering phone or role.
+  void updateCustomerName(String userId, String trimmedName) {
+    final cleanName = trimmedName.trim();
+    if (cleanName.isEmpty) return;
+    state = state.map((u) {
+      if (u.id == userId && u.role == UserRole.customer) {
+        return u.copyWith(name: cleanName);
+      }
+      return u;
+    }).toList();
+  }
+
+  /// Updates a driver user's display name in local state without altering phone or role.
+  void updateDriverUserName(String userId, String trimmedName) {
+    final cleanName = trimmedName.trim();
+    if (cleanName.isEmpty) return;
+    state = state.map((u) {
+      if (u.id == userId && u.role == UserRole.driver) {
+        return u.copyWith(name: cleanName);
+      }
+      return u;
+    }).toList();
+  }
 }
 
 final userRepositoryProvider = NotifierProvider<UserRepositoryNotifier, List<UserModel>>(UserRepositoryNotifier.new);

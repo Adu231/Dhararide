@@ -40,6 +40,8 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
 
   RouteEstimateResult? _roadRoute;
   bool _isLoadingRoute = true;
+  bool _hasMapTileError = false;
+  int _tileReloadNonce = 0;
 
   @override
   void initState() {
@@ -47,10 +49,16 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
     _fetchRoadRoute();
   }
 
-  Future<void> _fetchRoadRoute() async {
+  Future<void> _fetchRoadRoute({bool clearTileError = false}) async {
     final pickupLatLng = LatLng(widget.pickup.latitude, widget.pickup.longitude);
     final destLatLng = LatLng(widget.destination.latitude, widget.destination.longitude);
-    setState(() => _isLoadingRoute = true);
+    setState(() {
+      _isLoadingRoute = true;
+      if (clearTileError) {
+        _hasMapTileError = false;
+        _tileReloadNonce++;
+      }
+    });
 
     try {
       final route = await _routingService.calculateRoadRoute(pickupLatLng, destLatLng);
@@ -235,6 +243,12 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                   nearbyDrivers: nearbyDrivers,
                   routePolyline: effectiveRoute.polylinePoints,
                   height: 200,
+                  tileReloadNonce: _tileReloadNonce,
+                  onTileLoadError: () {
+                    if (!_hasMapTileError && mounted) {
+                      setState(() => _hasMapTileError = true);
+                    }
+                  },
                   onDriverSelected: (driver) => _showDriverBottomSheet(context, driver),
                 ),
               ),
@@ -248,6 +262,67 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                   valueColor: AlwaysStoppedAnimation<Color>(BrandConfig.accentYellow),
                 ),
               ),
+            if ((!_isLoadingRoute && !effectiveRoute.isRealRoadRoute) || _hasMapTileError) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.warning.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.wifi_off_rounded,
+                      size: 16,
+                      color: context.isDarkMode
+                          ? BrandConfig.accentYellow
+                          : const Color(0xFFB45309),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        !effectiveRoute.isRealRoadRoute
+                            ? (strings.isMr
+                                ? 'OSRM मार्ग सेवा ऑफलाइन — अंदाजे अंतर वापरले आहे.'
+                                : 'Route service offline — showing estimated distance.')
+                            : (strings.isMr
+                                ? 'नकाशा टाइल्स लोड होऊ शकल्या नाहीत.'
+                                : 'Map tiles failed to load.'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimaryAdaptive,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isLoadingRoute
+                          ? null
+                          : () => _fetchRoadRoute(clearTileError: true),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        strings.isMr ? 'पुन्हा प्रयत्न करा' : 'Retry',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: context.isDarkMode
+                              ? BrandConfig.accentYellow
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
 
             // Distance, ETA & Nearby Autos Indicator
@@ -259,17 +334,24 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                     decoration: BoxDecoration(
                       color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.borderAdaptive),
+                      border: Border.all(
+                        color: (!_isLoadingRoute && !effectiveRoute.isRealRoadRoute)
+                            ? AppColors.warning.withValues(alpha: 0.5)
+                            : context.borderAdaptive,
+                      ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.route, size: 16, color: context.textSecondaryAdaptive),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$distanceKm km',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive),
-                        ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.route, size: 16, color: context.textSecondaryAdaptive),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$distanceKm km',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.textPrimaryAdaptive),
+                          ),
                         if (effectiveRoute.isRealRoadRoute) ...[
                           const SizedBox(width: 4),
                           Container(
@@ -283,8 +365,28 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
                               style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.success),
                             ),
                           ),
+                        ] else if (!_isLoadingRoute) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              strings.isMr ? 'अंदाजे' : 'Est.',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: context.isDarkMode
+                                    ? BrandConfig.accentYellow
+                                    : const Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
                         ],
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -708,14 +810,18 @@ class _FarePreviewScreenState extends ConsumerState<FarePreviewScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isHighlight ? AppColors.success : context.textSecondaryAdaptive,
-            fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
+        Expanded(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: isHighlight ? AppColors.success : context.textSecondaryAdaptive,
+              fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Text(
           amount,
           style: TextStyle(

@@ -6,10 +6,59 @@ import 'core/router/app_router.dart';
 import 'core/services/auth_session_service.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/theme/app_theme.dart';
-import 'data/demo/demo_data.dart';
+import 'data/models/driver_model.dart';
 import 'data/models/enums.dart';
 import 'data/repositories/driver_repository.dart';
 import 'data/session/session_manager.dart';
+
+/// Safely restores a persisted authenticated session from [AuthSessionService].
+///
+/// Never falls back to `DemoData.demoDriver` or another driver's profile if a
+/// stored driver record is missing or invalid.
+Future<void> restorePersistedSession(
+  ProviderContainer container, {
+  AuthSessionService? sessionService,
+}) async {
+  try {
+    final service = sessionService ?? AuthSessionService();
+    final storedUser = await service.getStoredUser();
+    if (storedUser == null) {
+      container.read(currentDriverProvider.notifier).setDriver(null);
+      return;
+    }
+
+    container.read(currentUserProvider.notifier).login(storedUser, persist: false);
+    container.read(languageProvider.notifier).setLanguage(storedUser.language);
+
+    if (storedUser.role == UserRole.driver) {
+      final drivers = container.read(driverRepositoryProvider);
+      DriverModel? matchedDriver;
+      for (final d in drivers) {
+        final matchesUserId = d.userId.trim().isNotEmpty && d.userId == storedUser.id;
+        final matchesPhone =
+            storedUser.phone.trim().isNotEmpty && d.phone == storedUser.phone;
+        if (matchesUserId || matchesPhone) {
+          matchedDriver = d;
+          break;
+        }
+      }
+
+      if (matchedDriver != null &&
+          matchedDriver.id.trim().isNotEmpty &&
+          matchedDriver.userId.trim().isNotEmpty) {
+        container.read(currentDriverProvider.notifier).setDriver(matchedDriver);
+      } else {
+        // Never impersonate a demo/fallback driver when real driver data is unavailable.
+        container.read(currentDriverProvider.notifier).setDriver(null);
+      }
+    } else {
+      container.read(currentDriverProvider.notifier).setDriver(null);
+    }
+  } catch (e) {
+    container.read(currentDriverProvider.notifier).setDriver(null);
+    debugPrint('Error restoring persistent session on app launch: $e');
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,24 +69,7 @@ void main() async {
   await LocalNotificationService().checkLaunchNotification();
 
   // Restore persistent authenticated session securely from FlutterSecureStorage
-  try {
-    final sessionService = AuthSessionService();
-    final storedUser = await sessionService.getStoredUser();
-    if (storedUser != null) {
-      container.read(currentUserProvider.notifier).login(storedUser, persist: false);
-      container.read(languageProvider.notifier).setLanguage(storedUser.language);
-      if (storedUser.role == UserRole.driver) {
-        final drivers = container.read(driverRepositoryProvider);
-        final driver = drivers.firstWhere(
-          (d) => d.userId == storedUser.id || d.phone == storedUser.phone,
-          orElse: () => DemoData.demoDriver,
-        );
-        container.read(currentDriverProvider.notifier).setDriver(driver);
-      }
-    }
-  } catch (e) {
-    debugPrint('Error restoring persistent session on app launch: $e');
-  }
+  await restorePersistedSession(container);
 
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);

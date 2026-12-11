@@ -7,6 +7,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { DriversPage } from './pages/DriversPage';
 import { RidesPage } from './pages/RidesPage';
+import { RatingsReviewsPage } from './pages/RatingsReviewsPage';
 import { SupportPage } from './pages/SupportPage';
 import { BackupReportsPage } from './pages/BackupReportsPage';
 import { AppUpdateManagementPage } from './pages/AppUpdateManagementPage';
@@ -53,6 +54,7 @@ export const App: React.FC = () => {
             <Route path="customers" element={<CustomersPage />} />
             <Route path="drivers" element={<DriversPage />} />
             <Route path="rides" element={<RidesPage />} />
+            <Route path="ratings-reviews" element={<RatingsReviewsPage />} />
             <Route path="support" element={<SupportPage />} />
             <Route path="backup-reports" element={<BackupReportsPage />} />
             <Route path="app-updates" element={<AppUpdateManagementPage />} />

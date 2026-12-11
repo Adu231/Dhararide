@@ -32,6 +32,8 @@ class DharashivMapWidget extends StatefulWidget {
   final MapController? externalController;
   final double attributionBottomOffset;
   final VoidCallback? onRecenterPressed;
+  final VoidCallback? onTileLoadError;
+  final int tileReloadNonce;
 
   const DharashivMapWidget({
     super.key,
@@ -51,6 +53,8 @@ class DharashivMapWidget extends StatefulWidget {
     this.externalController,
     this.attributionBottomOffset = 6,
     this.onRecenterPressed,
+    this.onTileLoadError,
+    this.tileReloadNonce = 0,
   });
 
   @override
@@ -469,11 +473,18 @@ class _DharashivMapWidgetState extends State<DharashivMapWidget> with TickerProv
               children: [
                 // OpenStreetMap Tile Layer with required User-Agent
                 TileLayer(
+                  key: ValueKey<int>(widget.tileReloadNonce),
                   urlTemplate: MapConfig.tileUrlTemplate,
                   userAgentPackageName: MapConfig.userAgentPackageName,
                   tileBuilder: (context, tileWidget, tile) => tileWidget,
                   errorTileCallback: (tile, error, stackTrace) {
-                    // Network tile loading failure handled gracefully
+                    if (widget.onTileLoadError != null && mounted) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          widget.onTileLoadError?.call();
+                        }
+                      });
+                    }
                   },
                 ),
 
@@ -549,9 +560,9 @@ class _DharashivMapWidgetState extends State<DharashivMapWidget> with TickerProv
     return Container(
       height: widget.height,
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.surfaceAdaptive,
         borderRadius: effectiveRadius,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.borderAdaptive),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),

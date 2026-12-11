@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dharride/data/models/enums.dart';
 import 'package:dharride/data/models/notification_model.dart';
+import 'package:dharride/data/models/notification_settings_model.dart';
 import 'package:dharride/data/repositories/notification_repository.dart';
 
 void main() {
@@ -142,6 +143,34 @@ void main() {
 
       notifier.togglePromotionalAlerts(false);
       expect(container.read(notificationSettingsProvider).promotionalAlerts, false);
+    });
+
+    test('NotificationSettingsModel serializes and deserializes safely with ISO-8601 UTC updatedAt', () {
+      final updatedAt = DateTime.utc(2026, 12, 1, 8, 45);
+      final settings = NotificationSettingsModel(
+        rideUpdates: true,
+        bookingAlerts: false,
+        notificationSounds: false,
+        vibration: true,
+        promotionalAlerts: false,
+        updatedAt: updatedAt,
+      );
+
+      final json = settings.toJson();
+      expect(json['bookingAlerts'], isFalse);
+      expect(json['updatedAt'], '2026-12-01T08:45:00.000Z');
+
+      final parsed = NotificationSettingsModel.fromJson(json);
+      expect(parsed.rideUpdates, isTrue);
+      expect(parsed.bookingAlerts, isFalse);
+      expect(parsed.notificationSounds, isFalse);
+      expect(parsed.vibration, isTrue);
+      expect(parsed.promotionalAlerts, isFalse);
+      expect(parsed.updatedAt, updatedAt);
+
+      final defaults = NotificationSettingsModel.fromJson(const {});
+      expect(defaults.rideUpdates, isTrue);
+      expect(defaults.updatedAt, isNull);
     });
   });
 }

@@ -1,3 +1,56 @@
+/// Normalizes flexible local/display/ISO timestamps into ISO-8601 UTC strings
+/// for backend JSON serialization without altering UI display strings stored on models.
+String normalizeIsoUtcTimestamp(
+  String? raw, {
+  bool fallbackToNow = false,
+  DateTime? referenceNow,
+}) {
+  final trimmed = raw?.trim() ?? '';
+  final ref = (referenceNow ?? DateTime.now()).toUtc();
+  if (trimmed.isEmpty) {
+    return fallbackToNow ? ref.toIso8601String() : '';
+  }
+
+  final parsed = DateTime.tryParse(trimmed);
+  if (parsed != null) {
+    return parsed.toUtc().toIso8601String();
+  }
+
+  final lower = trimmed.toLowerCase();
+  if (lower == 'just now') {
+    return ref.toIso8601String();
+  }
+
+  final relativeMatch = RegExp(
+    r'^(today|yesterday),\s*(\d{1,2}):(\d{2})\s*(am|pm)$',
+    caseSensitive: false,
+  ).firstMatch(lower);
+  if (relativeMatch != null) {
+    final dayKeyword = relativeMatch.group(1)!;
+    var hour = int.parse(relativeMatch.group(2)!);
+    final minute = int.parse(relativeMatch.group(3)!);
+    final period = relativeMatch.group(4)!;
+    if (period == 'pm' && hour < 12) hour += 12;
+    if (period == 'am' && hour == 12) hour = 0;
+
+    final localNow = (referenceNow ?? DateTime.now()).toLocal();
+    final baseDate = dayKeyword == 'yesterday'
+        ? localNow.subtract(const Duration(days: 1))
+        : localNow;
+    final dt = DateTime(baseDate.year, baseDate.month, baseDate.day, hour, minute);
+    return dt.toUtc().toIso8601String();
+  }
+
+  return trimmed;
+}
+
+String? normalizeNullableIsoUtcTimestamp(String? raw, {DateTime? referenceNow}) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  final normalized = normalizeIsoUtcTimestamp(trimmed, referenceNow: referenceNow);
+  return normalized.isEmpty ? null : normalized;
+}
+
 enum UserRole {
   customer,
   driver,
@@ -11,6 +64,18 @@ enum UserRole {
         return 'Auto Driver';
       case UserRole.admin:
         return 'Administrator';
+    }
+  }
+
+  static UserRole fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'driver':
+        return UserRole.driver;
+      case 'admin':
+        return UserRole.admin;
+      case 'customer':
+      default:
+        return UserRole.customer;
     }
   }
 }
@@ -33,6 +98,20 @@ enum DriverVerificationStatus {
         return 'Suspended';
     }
   }
+
+  static DriverVerificationStatus fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'approved':
+        return DriverVerificationStatus.approved;
+      case 'rejected':
+        return DriverVerificationStatus.rejected;
+      case 'suspended':
+        return DriverVerificationStatus.suspended;
+      case 'pending':
+      default:
+        return DriverVerificationStatus.pending;
+    }
+  }
 }
 
 enum DriverAvailability {
@@ -40,6 +119,12 @@ enum DriverAvailability {
   offline;
 
   bool get isOnline => this == DriverAvailability.online;
+
+  static DriverAvailability fromJson(String? value) {
+    return value?.trim() == 'online'
+        ? DriverAvailability.online
+        : DriverAvailability.offline;
+  }
 }
 
 enum RideStatus {
@@ -69,6 +154,33 @@ enum RideStatus {
         return 'Cancelled';
     }
   }
+
+  static RideStatus fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'driverAccepted':
+      case 'driver_accepted':
+        return RideStatus.driverAccepted;
+      case 'driverArriving':
+      case 'driver_arriving':
+        return RideStatus.driverArriving;
+      case 'driverArrived':
+      case 'driver_arrived':
+        return RideStatus.driverArrived;
+      case 'rideStarted':
+      case 'ride_started':
+        return RideStatus.rideStarted;
+      case 'rideCompleted':
+      case 'ride_completed':
+      case 'completed':
+        return RideStatus.rideCompleted;
+      case 'cancelled':
+      case 'canceled':
+        return RideStatus.cancelled;
+      case 'searching':
+      default:
+        return RideStatus.searching;
+    }
+  }
 }
 
 enum PaymentMethod {
@@ -76,6 +188,18 @@ enum PaymentMethod {
   onlineUpi;
 
   String get label => this == PaymentMethod.cash ? 'Cash' : 'Online UPI';
+
+  static PaymentMethod fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'onlineUpi':
+      case 'online_upi':
+      case 'upi':
+        return PaymentMethod.onlineUpi;
+      case 'cash':
+      default:
+        return PaymentMethod.cash;
+    }
+  }
 }
 
 enum PaymentStatus {
@@ -91,6 +215,20 @@ enum PaymentStatus {
         return 'Marked Paid';
       case PaymentStatus.confirmed:
         return 'Confirmed';
+    }
+  }
+
+  static PaymentStatus fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'markedPaid':
+      case 'marked_paid':
+        return PaymentStatus.markedPaid;
+      case 'confirmed':
+      case 'completed': // backward-compatible alias
+        return PaymentStatus.confirmed;
+      case 'pending':
+      default:
+        return PaymentStatus.pending;
     }
   }
 }
@@ -111,6 +249,42 @@ enum ComplaintStatus {
         return 'Resolved';
       case ComplaintStatus.closed:
         return 'Closed';
+    }
+  }
+
+  static ComplaintStatus fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'inReview':
+      case 'in_review':
+      case 'inProgress': // backward-compatible Admin alias
+      case 'in_progress':
+        return ComplaintStatus.inReview;
+      case 'resolved':
+        return ComplaintStatus.resolved;
+      case 'closed':
+        return ComplaintStatus.closed;
+      case 'open':
+      default:
+        return ComplaintStatus.open;
+    }
+  }
+}
+
+enum ReviewModerationStatus {
+  visible,
+  flagged,
+  hidden;
+
+  static ReviewModerationStatus? fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'visible':
+        return ReviewModerationStatus.visible;
+      case 'flagged':
+        return ReviewModerationStatus.flagged;
+      case 'hidden':
+        return ReviewModerationStatus.hidden;
+      default:
+        return null;
     }
   }
 }

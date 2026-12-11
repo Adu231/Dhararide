@@ -6,7 +6,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
-import '../../data/models/driver_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/driver_repository.dart';
 import '../../data/session/session_manager.dart';
@@ -24,9 +23,6 @@ class PendingApprovalScreen extends ConsumerWidget {
     final autoNumber = driver?.autoNumber ?? 'MH-25-AB-1234';
     final driverName = driver?.name ?? user?.name ?? 'Driver Partner';
     final phone = driver?.phone ?? user?.phone ?? '';
-
-    final docs = driver?.documents;
-    final uploadedCount = docs?.uploadedCount ?? 6;
 
     return ResponsiveContainer(
       child: Scaffold(
@@ -112,50 +108,115 @@ class PendingApprovalScreen extends ConsumerWidget {
                       Text('📱 Mobile: +91 $phone', style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive)),
                       const Divider(height: 20),
 
-                      // Document Checklist
-                      Text(
-                        isMr ? 'सादर केलेली कागदपत्रे ($uploadedCount/६)' : 'Submitted Verification Documents ($uploadedCount/6)',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      // KYC Status Only (Documents restricted to Admin review)
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: 16,
+                            color: context.textSecondaryAdaptive,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${strings.kycStatusOnlyTitle}: ${strings.kycStatusLabel(driver?.verificationStatus ?? DriverVerificationStatus.pending)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: context.textPrimaryAdaptive,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 10),
-                      _buildDocItem('Aadhaar Card – Front Side', isMr ? 'आधार कार्ड – पुढील बाजू' : null),
-                      _buildDocItem('Aadhaar Card – Back Side', isMr ? 'आधार कार्ड – मागील बाजू' : null),
-                      _buildDocItem('Driving Licence – Front Side', isMr ? 'ड्रायव्हिंग लायसन्स – पुढील बाजू' : null),
-                      _buildDocItem('Driving Licence – Back Side', isMr ? 'ड्रायव्हिंग लायसन्स – मागील बाजू' : null),
-                      _buildDocItem('Vehicle RC Book', isMr ? 'वाहन आरसी बुक' : null),
-                      _buildDocItem('Driver Profile Photo', isMr ? 'चालक प्रोफाइल फोटो' : null),
+                      const SizedBox(height: 6),
+                      Text(
+                        strings.kycDocsRestrictedNote,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.textSecondaryAdaptive,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        strings.vehicleOrKycCorrectionNote,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.textMutedAdaptive,
+                          height: 1.4,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                // Office Walk-in Helpdesk
+                // Office Walk-in Helpdesk & Help Support
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.surfaceAdaptive,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.borderAdaptive),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.storefront_outlined, size: 22, color: BrandConfig.textPrimaryBlack),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isMr ? 'त्वरित पडताळणी केंद्र' : 'Express Physical Verification',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.storefront_outlined,
+                            size: 22,
+                            color: context.textPrimaryAdaptive,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isMr ? 'त्वरित पडताळणी केंद्र' : 'Express Physical Verification',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12.5,
+                                    color: context.textPrimaryAdaptive,
+                                  ),
+                                ),
+                                Text(
+                                  isMr
+                                      ? 'धाराशिव मध्यवर्ती बस स्थानक ऑफिसमध्ये त्वरित पडताळणी उपलब्ध.'
+                                      : 'Visit DharRide Helpdesk at Dharashiv Central Bus Stand for instant approval.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: context.textSecondaryAdaptive,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              isMr
-                                  ? 'धाराशिव मध्यवर्ती बस स्थानक ऑफिसमध्ये त्वरित पडताळणी उपलब्ध.'
-                                  : 'Visit DharRide Helpdesk at Dharashiv Central Bus Stand for instant approval.',
-                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => context.push('/support'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: context.textPrimaryAdaptive,
+                            side: BorderSide(color: context.borderAdaptive),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
                             ),
-                          ],
+                          ),
+                          icon: const Icon(Icons.support_agent_rounded, size: 17),
+                          label: Text(
+                            strings.requestCorrectionViaSupport,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -211,25 +272,6 @@ class PendingApprovalScreen extends ConsumerWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildDocItem(String titleEn, String? titleMr) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          const Icon(Icons.check_circle, size: 16, color: AppColors.success),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              titleMr ?? titleEn,
-              style: const TextStyle(fontSize: 12, color: BrandConfig.textPrimaryBlack),
-            ),
-          ),
-          const Text('Received', style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold)),
-        ],
       ),
     );
   }

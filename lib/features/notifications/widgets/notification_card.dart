@@ -277,9 +277,9 @@ class NotificationCard extends StatelessWidget {
   // CARD 1: Ride Accepted!
   // ---------------------------------------------------------------------------
   Widget _buildRideAcceptedCard(BuildContext context) {
-    final driverName = notification.driverName ?? 'Ramesh Shinde';
-    final autoNumber = notification.autoNumber ?? 'MH-25-AZ-4589';
-    final driverPhone = notification.driverPhone ?? '9422054321';
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final autoNumber = notification.autoNumber ?? '';
+    final driverPhone = notification.driverPhone?.trim() ?? '';
     final isDriverRole = role == UserRole.driver;
 
     final title = isDriverRole
@@ -407,7 +407,10 @@ class NotificationCard extends StatelessWidget {
               child: _buildOutlinedPillButton(
                 label: isDriverRole ? (isMr ? 'ग्राहकाला कॉल' : 'Call Customer') : (isMr ? 'चालकाला कॉल' : 'Call Driver'),
                 icon: Icons.phone,
-                onTap: onSecondaryAction ?? () => _launchCall(driverPhone),
+                onTap: onSecondaryAction ??
+                    () {
+                      if (driverPhone.isNotEmpty) _launchCall(driverPhone);
+                    },
               ),
             ),
           ],
@@ -420,8 +423,8 @@ class NotificationCard extends StatelessWidget {
   // CARD 2: Driver is Arriving
   // ---------------------------------------------------------------------------
   Widget _buildDriverArrivingCard(BuildContext context) {
-    final driverName = notification.driverName ?? 'Ramesh Shinde';
-    final driverPhone = notification.driverPhone ?? '9422054321';
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final driverPhone = notification.driverPhone?.trim() ?? '';
     final distance = notification.getDistanceText(isMr);
     final eta = notification.getEtaText(isMr);
     final isDriverRole = role == UserRole.driver;
@@ -515,7 +518,10 @@ class NotificationCard extends StatelessWidget {
               child: _buildOutlinedPillButton(
                 label: isDriverRole ? (isMr ? 'ग्राहकाला कॉल' : 'Call Customer') : (isMr ? 'चालकाला कॉल' : 'Call Driver'),
                 icon: Icons.phone,
-                onTap: onSecondaryAction ?? () => _launchCall(driverPhone),
+                onTap: onSecondaryAction ??
+                    () {
+                      if (driverPhone.isNotEmpty) _launchCall(driverPhone);
+                    },
               ),
             ),
           ],
@@ -528,8 +534,8 @@ class NotificationCard extends StatelessWidget {
   // CARD 3: Driver Arrived!
   // ---------------------------------------------------------------------------
   Widget _buildDriverArrivedCard(BuildContext context) {
-    final driverName = notification.driverName ?? 'Ramesh Shinde';
-    final driverPhone = notification.driverPhone ?? '9422054321';
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final driverPhone = notification.driverPhone?.trim() ?? '';
     final isDriverRole = role == UserRole.driver;
 
     final title = isDriverRole
@@ -590,7 +596,10 @@ class NotificationCard extends StatelessWidget {
               child: _buildOutlinedPillButton(
                 label: isDriverRole ? (isMr ? 'ग्राहकाला कॉल' : 'Call Customer') : (isMr ? 'चालकाला कॉल' : 'Call Driver'),
                 icon: Icons.phone,
-                onTap: onSecondaryAction ?? () => _launchCall(driverPhone),
+                onTap: onSecondaryAction ??
+                    () {
+                      if (driverPhone.isNotEmpty) _launchCall(driverPhone);
+                    },
               ),
             ),
           ],

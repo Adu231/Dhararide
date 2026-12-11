@@ -6,6 +6,13 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.
 
 export const isLiveBackendConfigured = (): boolean => API_BASE_URL.length > 0;
 
+/**
+ * True only in Vite development server (`vite dev`).
+ * Replaced with `false` in production builds (`vite build`) so development
+ * demo login helpers cannot bypass authentication in production.
+ */
+export const isDevelopmentMode = (): boolean => Boolean(import.meta.env?.DEV);
+
 let inMemoryAuthToken: string | null = null;
 
 export function setInMemoryToken(token: string | null) {

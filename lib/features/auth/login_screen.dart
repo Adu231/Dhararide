@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
@@ -13,38 +16,145 @@ import '../../data/repositories/ride_repository.dart';
 import '../../data/repositories/user_repository.dart';
 import '../../data/session/session_manager.dart';
 
+/// Outcome returned by an OTP verification hook when backend auth is connected.
+enum OtpVerificationStatus {
+  verified,
+  incorrectOtp,
+  expired,
+  retryLimitExhausted,
+}
+
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  /// Gates development quick-login shortcuts behind [kDebugMode].
+  /// Defaults to [kDebugMode] and can be overridden in tests to verify
+  /// release/production UI behavior.
+  final bool enableDevTools;
+  final int resendCooldownSeconds;
+  final int otpExpirySeconds;
+  final int maxOtpAttempts;
+  final Future<OtpVerificationStatus> Function(String phone, String otp)?
+      onVerifyOtp;
+
+  const LoginScreen({
+    super.key,
+    this.enableDevTools = kDebugMode,
+    this.resendCooldownSeconds = 30,
+    this.otpExpirySeconds = 120,
+    this.maxOtpAttempts = 5,
+    this.onVerifyOtp,
+  });
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  final _phoneController = TextEditingController(text: '9822012345');
-  final _otpController = TextEditingController(text: '1234');
+  final _phoneController = TextEditingController();
+  final _otpController = TextEditingController();
 
+  Timer? _resendTimer;
+  Timer? _expiryTimer;
   bool _isOtpSent = false;
   bool _isLoading = false;
+  int _resendSecondsRemaining = 0;
+  int _otpExpirySecondsRemaining = 0;
+  bool _otpExpired = false;
+  int _otpAttempts = 0;
+  String? _inlineError;
 
   @override
   void dispose() {
+    _cancelTimers();
     _phoneController.dispose();
     _otpController.dispose();
     super.dispose();
   }
 
+  void _cancelTimers() {
+    _resendTimer?.cancel();
+    _resendTimer = null;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+  }
+
+  void _startOtpTimers() {
+    _cancelTimers();
+    _resendSecondsRemaining = widget.resendCooldownSeconds;
+    _otpExpirySecondsRemaining = widget.otpExpirySeconds;
+    _otpExpired = widget.otpExpirySeconds <= 0;
+
+    if (_resendSecondsRemaining > 0) {
+      _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        if (_resendSecondsRemaining <= 1) {
+          timer.cancel();
+          setState(() => _resendSecondsRemaining = 0);
+        } else {
+          setState(() => _resendSecondsRemaining--);
+        }
+      });
+    }
+
+    if (_otpExpirySecondsRemaining > 0) {
+      _expiryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        if (_otpExpirySecondsRemaining <= 1) {
+          timer.cancel();
+          final strings = ref.read(stringsProvider);
+          setState(() {
+            _otpExpirySecondsRemaining = 0;
+            _otpExpired = true;
+            _inlineError = strings.otpExpiredError;
+          });
+        } else {
+          setState(() => _otpExpirySecondsRemaining--);
+        }
+      });
+    }
+  }
+
+  void _resetOtpFlow() {
+    _cancelTimers();
+    _otpController.clear();
+    setState(() {
+      _isOtpSent = false;
+      _resendSecondsRemaining = 0;
+      _otpExpirySecondsRemaining = 0;
+      _otpExpired = false;
+      _otpAttempts = 0;
+      _inlineError = null;
+    });
+  }
+
+  String _formatCountdown(int totalSeconds) {
+    final mins = totalSeconds ~/ 60;
+    final secs = totalSeconds % 60;
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+  }
+
   String get _cleanPhone =>
       _phoneController.text.trim().replaceAll('+91', '').replaceAll(' ', '').replaceAll('-', '');
+
+  bool get _isRetryLimitExhausted => _otpAttempts >= widget.maxOtpAttempts;
 
   void _handleSendOtp() {
     final phone = _cleanPhone;
     final strings = ref.read(stringsProvider);
 
     if (phone.length < 10) {
+      setState(() => _inlineError = strings.invalidMobileError);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(strings.invalidMobileError),
+          content: Text(
+            strings.invalidMobileError,
+            style: const TextStyle(color: Colors.white),
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -53,15 +163,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     setState(() {
       _isLoading = true;
+      _inlineError = null;
     });
 
-    // Simulate network call to send OTP to backend
+    // Simulate async dispatch delay while preparing backend SMS OTP request hook
     Future.delayed(const Duration(milliseconds: 350), () {
       if (!mounted) return;
+      _otpController.clear();
       setState(() {
         _isLoading = false;
         _isOtpSent = true;
-        _otpController.text = '1234'; // Default simulation OTP
+        _otpAttempts = 0;
+        _inlineError = null;
+        _startOtpTimers();
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -70,6 +184,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             strings.isMr
                 ? '+91 $phone वर ४-अंकी OTP पाठवला आहे'
                 : '4-digit OTP sent to +91 $phone',
+            style: const TextStyle(color: Colors.white),
           ),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 3),
@@ -78,16 +193,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
   }
 
-  void _handleVerifyOtp() {
+  Future<void> _handleVerifyOtp() async {
     final otp = _otpController.text.trim();
     final phone = _cleanPhone;
     final strings = ref.read(stringsProvider);
 
-    if (otp.length < 4) {
+    if (_otpExpired || _otpExpirySecondsRemaining <= 0) {
+      setState(() {
+        _otpExpired = true;
+        _inlineError = strings.otpExpiredError;
+      });
+      return;
+    }
+
+    if (_isRetryLimitExhausted) {
+      setState(() {
+        _inlineError = strings.otpRetryLimitExhaustedError;
+      });
+      return;
+    }
+
+    if (!RegExp(r'^\d{4}$').hasMatch(otp)) {
+      setState(() => _inlineError = strings.invalidOtpFormatError);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            strings.isMr ? 'कृपया ४-अंकी OTP प्रविष्ट करा' : 'Please enter a 4-digit OTP',
+            strings.invalidOtpFormatError,
+            style: const TextStyle(color: Colors.white),
           ),
           backgroundColor: AppColors.error,
         ),
@@ -95,70 +227,117 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _inlineError = null;
+    });
 
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
+    OtpVerificationStatus verificationStatus = OtpVerificationStatus.verified;
+    if (widget.onVerifyOtp != null) {
+      verificationStatus = await widget.onVerifyOtp!(phone, otp);
+    } else {
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
 
-      // Backend identifies user by phone number
-      final userRepo = ref.read(userRepositoryProvider.notifier);
-      final existingUser = userRepo.getUserByPhone(phone);
+    if (!mounted) return;
 
-      if (existingUser != null) {
-        if (existingUser.role == UserRole.admin) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                strings.isMr
-                    ? 'ॲडमिन पॅनेल केवळ वेब पोर्टलवरून उपलब्ध आहे.'
-                    : 'Admin Panel is only accessible via the separate web portal.',
-              ),
-              backgroundColor: AppColors.error,
+    switch (verificationStatus) {
+      case OtpVerificationStatus.incorrectOtp:
+        setState(() {
+          _isLoading = false;
+          _otpAttempts += 1;
+          final remaining = widget.maxOtpAttempts - _otpAttempts;
+          _inlineError = remaining > 0
+              ? strings.incorrectOtpAttemptsRemaining(remaining)
+              : strings.otpRetryLimitExhaustedError;
+        });
+        return;
+      case OtpVerificationStatus.expired:
+        _expiryTimer?.cancel();
+        setState(() {
+          _isLoading = false;
+          _otpExpired = true;
+          _otpExpirySecondsRemaining = 0;
+          _inlineError = strings.otpExpiredError;
+        });
+        return;
+      case OtpVerificationStatus.retryLimitExhausted:
+        setState(() {
+          _isLoading = false;
+          _otpAttempts = widget.maxOtpAttempts;
+          _inlineError = strings.otpRetryLimitExhaustedError;
+        });
+        return;
+      case OtpVerificationStatus.verified:
+        _cancelTimers();
+        setState(() => _isLoading = false);
+        break;
+    }
+
+    // Backend identifies user by phone number
+    final userRepo = ref.read(userRepositoryProvider.notifier);
+    final existingUser = userRepo.getUserByPhone(phone);
+
+    if (existingUser != null) {
+      if (existingUser.role == UserRole.admin) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isMr
+                  ? 'ॲडमिन पॅनेल केवळ वेब पोर्टलवरून उपलब्ध आहे.'
+                  : 'Admin Panel is only accessible via the separate web portal.',
+              style: const TextStyle(color: Colors.white),
             ),
-          );
-          return;
-        }
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
 
-        // 1. Existing Account Flow: Restore authenticated session
-        // Clear previous state to prevent leakage
-        ref.read(currentDriverProvider.notifier).setDriver(null);
-        ref.read(rideRepositoryProvider.notifier).clearActiveRide();
+      // 1. Existing Account Flow: Restore authenticated session
+      // Clear previous state to prevent leakage
+      ref.read(currentDriverProvider.notifier).setDriver(null);
+      ref.read(rideRepositoryProvider.notifier).clearActiveRide();
 
-        // Save persistent session securely
-        ref.read(currentUserProvider.notifier).login(existingUser, persist: true);
-        if (existingUser.language != ref.read(languageProvider)) {
-          ref.read(languageProvider.notifier).setLanguage(existingUser.language);
-        }
+      // Save persistent session securely
+      ref.read(currentUserProvider.notifier).login(existingUser, persist: true);
+      if (existingUser.language != ref.read(languageProvider)) {
+        ref.read(languageProvider.notifier).setLanguage(existingUser.language);
+      }
 
-        // Role-based routing determined strictly by backend user record
-        if (existingUser.role == UserRole.driver) {
-          final drivers = ref.read(driverRepositoryProvider);
-          final driver = drivers.firstWhere(
-            (d) => d.userId == existingUser.id || d.phone == existingUser.phone,
-            orElse: () => DemoData.demoDriver,
-          );
-          ref.read(currentDriverProvider.notifier).setDriver(driver);
-          if (driver.verificationStatus == DriverVerificationStatus.pending) {
-            context.go('/driver/pending');
-          } else {
-            context.go('/driver/home');
-          }
+      // Role-based routing determined strictly by backend user record
+      if (existingUser.role == UserRole.driver) {
+        final drivers = ref.read(driverRepositoryProvider);
+        final driver = drivers
+            .where((d) =>
+                (d.userId.isNotEmpty && d.userId == existingUser.id) ||
+                (existingUser.phone.isNotEmpty && d.phone == existingUser.phone))
+            .firstOrNull;
+        ref.read(currentDriverProvider.notifier).setDriver(driver);
+        if (driver == null || driver.verificationStatus == DriverVerificationStatus.pending) {
+          context.go('/driver/pending');
         } else {
-          context.go('/customer/home');
+          context.go('/driver/home');
         }
       } else {
-        // 2. New Customer Flow: Navigate to minimal registration (Name + Language)
-        context.push('/customer-register?phone=$phone');
+        context.go('/customer/home');
       }
-    });
+    } else {
+      // 2. New Customer Flow: Navigate to minimal registration (Name + Language)
+      context.push('/customer-register?phone=$phone');
+    }
   }
 
   void _selectDemoAccount(String phone) {
+    if (!widget.enableDevTools || !kDebugMode) return;
+    _cancelTimers();
+    _phoneController.text = phone;
+    _otpController.clear();
     setState(() {
-      _phoneController.text = phone;
       _isOtpSent = false;
-      _otpController.text = '1234';
+      _inlineError = null;
+      _otpAttempts = 0;
+      _otpExpired = false;
     });
     _handleSendOtp();
   }
@@ -245,9 +424,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   buildCounter: (context, {required currentLength, required isFocused, maxLength}) => null,
                   onChanged: (val) {
                     if (_isOtpSent) {
-                      setState(() => _isOtpSent = false);
+                      _resetOtpFlow();
+                    } else if (_inlineError != null) {
+                      setState(() => _inlineError = null);
                     }
                   },
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: InputDecoration(
                     prefixIcon: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -272,7 +454,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     hintText: isMr ? '१०-अंकी मोबाईल नंबर' : '10-digit mobile number',
                     hintStyle: TextStyle(
                       fontSize: 14,
-                      color: isDark ? AppColors.darkTextMuted : AppColors.textMuted.withOpacity(0.6),
+                      color: context.textMutedAdaptive,
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                     filled: true,
@@ -288,15 +470,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
 
+                if (!_isOtpSent && _inlineError != null) ...[
+                  const SizedBox(height: 10),
+                  _buildInlineErrorBanner(context, _inlineError!),
+                ],
+
                 // Interactive OTP Input Card when OTP is sent
                 if (_isOtpSent) ...[
                   const SizedBox(height: 20),
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: BrandConfig.accentYellowLight.withOpacity(0.35),
+                      color: context.amberSurfaceAdaptive,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: BrandConfig.accentYellowDark.withOpacity(0.4)),
+                      border: Border.all(
+                        color: isDark
+                            ? BrandConfig.accentYellow.withValues(alpha: 0.45)
+                            : BrandConfig.accentYellowDark.withValues(alpha: 0.45),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -320,32 +511,82 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
-                              onPressed: () => setState(() => _isOtpSent = false),
+                              onPressed: _isLoading ? null : _resetOtpFlow,
                               child: Text(
                                 strings.changeMobileText,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.primaryDark,
+                                  color: context.amberAccentAdaptive,
                                 ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          '${strings.otpSentToNotice} +91 $_cleanPhone',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: secondaryText,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${strings.otpSentToNotice} +91 $_cleanPhone',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: secondaryText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _otpExpired
+                                    ? (isDark
+                                        ? const Color(0xFF3E1C1F)
+                                        : const Color(0xFFFDECEA))
+                                    : context.surfaceAdaptive,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: _otpExpired
+                                      ? AppColors.error.withValues(alpha: 0.5)
+                                      : borderColor,
+                                ),
+                              ),
+                              child: Text(
+                                _otpExpired
+                                    ? strings.otpExpiredBadge
+                                    : strings.otpExpiresIn(
+                                        _formatCountdown(_otpExpirySecondsRemaining),
+                                      ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: _otpExpired
+                                      ? (isDark
+                                          ? const Color(0xFFFFB4AB)
+                                          : const Color(0xFFB71C1C))
+                                      : secondaryText,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: _otpController,
                           keyboardType: TextInputType.number,
+                          enabled: !_isLoading && !_otpExpired && !_isRetryLimitExhausted,
                           maxLength: 4,
                           textAlign: TextAlign.center,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          onChanged: (_) {
+                            if (_inlineError != null && !_otpExpired && !_isRetryLimitExhausted) {
+                              setState(() => _inlineError = null);
+                            }
+                          },
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
@@ -354,9 +595,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           decoration: InputDecoration(
                             counterText: '',
-                            hintText: '1234',
+                            hintText: '••••',
                             hintStyle: TextStyle(
-                              color: AppColors.textMuted.withOpacity(0.5),
+                              color: context.textMutedAdaptive,
                               letterSpacing: 10,
                             ),
                             filled: true,
@@ -372,18 +613,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ),
+                        if (_inlineError != null) ...[
+                          const SizedBox(height: 10),
+                          _buildInlineErrorBanner(context, _inlineError!),
+                        ],
                         const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             TextButton(
-                              onPressed: _handleSendOtp,
+                              onPressed: (_isLoading || _resendSecondsRemaining > 0)
+                                  ? null
+                                  : _handleSendOtp,
                               child: Text(
-                                strings.resendOtpText,
+                                _resendSecondsRemaining > 0
+                                    ? strings.resendOtpIn(_resendSecondsRemaining)
+                                    : strings.resendOtpText,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: onSurface,
+                                  color: (_isLoading || _resendSecondsRemaining > 0)
+                                      ? context.textMutedAdaptive
+                                      : (isDark
+                                          ? BrandConfig.accentYellow
+                                          : BrandConfig.textPrimaryBlack),
                                 ),
                               ),
                             ),
@@ -401,8 +654,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   text: _isLoading
                       ? (isMr ? 'कृपया प्रतीक्षा करा...' : 'Please wait...')
                       : (_isOtpSent ? strings.verifyAndContinue : strings.continueText),
+                  enabled: !_isLoading &&
+                      (!_isOtpSent || (!_otpExpired && !_isRetryLimitExhausted)),
+                  isLoading: _isLoading,
                   onClick: _isLoading
-                      ? () {}
+                      ? null
                       : (_isOtpSent ? _handleVerifyOtp : _handleSendOtp),
                 ),
 
@@ -428,12 +684,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: BrandConfig.accentYellowLight,
+                          color: isDark
+                              ? context.amberSurfaceAdaptive
+                              : BrandConfig.accentYellowLight,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.electric_rickshaw,
-                          color: BrandConfig.textPrimaryBlack,
+                          color: isDark
+                              ? BrandConfig.accentYellow
+                              : BrandConfig.textPrimaryBlack,
                           size: 26,
                         ),
                       ),
@@ -464,62 +724,106 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: BrandConfig.accentYellow,
-                          foregroundColor: BrandConfig.textPrimaryBlack,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        onPressed: () => context.go('/register'),
-                        child: Text(
-                          strings.applyAsDriver,
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 136),
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: BrandConfig.accentYellow,
+                            foregroundColor: BrandConfig.textPrimaryBlack,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () => context.go('/register'),
+                          child: Text(
+                            strings.applyAsDriver,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 28),
+                if (widget.enableDevTools && kDebugMode) ...[
+                  const SizedBox(height: 28),
 
-                // Quick Demo Accounts for Testing
-                Center(
-                  child: Text(
-                    strings.loginDemoHint,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: secondaryText,
+                  // Quick Demo Accounts for Development Testing Only
+                  Center(
+                    child: Text(
+                      strings.loginDemoHint,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: secondaryText,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildQuickDemoChip(
-                        label: strings.demoCustomerBtn,
-                        phone: DemoData.demoCustomer.phone,
-                        icon: Icons.person_outline,
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildQuickDemoChip(
+                          label: strings.demoCustomerBtn,
+                          phone: DemoData.demoCustomer.phone,
+                          icon: Icons.person_outline,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildQuickDemoChip(
-                        label: strings.demoDriverBtn,
-                        phone: DemoData.demoDriverUser.phone,
-                        icon: Icons.electric_rickshaw_outlined,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildQuickDemoChip(
+                          label: strings.demoDriverBtn,
+                          phone: DemoData.demoDriverUser.phone,
+                          icon: Icons.electric_rickshaw_outlined,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 20),
               ],
             ),
           ),
         ),
+    );
+  }
+
+  Widget _buildInlineErrorBanner(BuildContext context, String message) {
+    final isDark = context.isDarkMode;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF2D1618) : const Color(0xFFFDECEA),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppColors.error.withValues(alpha: isDark ? 0.55 : 0.4),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.error_outline_rounded,
+            size: 16,
+            color: isDark ? const Color(0xFFFFB4AB) : const Color(0xFFB71C1C),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDark ? const Color(0xFFFFB4AB) : const Color(0xFFB71C1C),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

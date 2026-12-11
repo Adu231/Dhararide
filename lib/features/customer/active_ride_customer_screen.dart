@@ -16,7 +16,6 @@ import '../../core/widgets/rate_ride_dialog.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../core/widgets/ride_accepted_overlay.dart';
 import '../../core/widgets/status_badge.dart';
-import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/notification_model.dart';
 import '../../data/models/ride_model.dart';
@@ -43,10 +42,13 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
       if (!mounted) return;
       final user = ref.read(currentUserProvider);
       final repoState = ref.read(rideRepositoryProvider);
-      final ride = repoState.activeRide ??
-          ref
-              .read(rideRepositoryProvider.notifier)
-              .getActiveRideForCustomer(user?.id ?? DemoData.demoCustomer.id);
+      final ride = user == null
+          ? null
+          : (repoState.activeRide?.customerId == user.id
+              ? repoState.activeRide
+              : ref
+                  .read(rideRepositoryProvider.notifier)
+                  .getActiveRideForCustomer(user.id));
       if (ride != null &&
           ride.status == RideStatus.driverAccepted &&
           LocalNotificationService().markRideAcceptedOverlayShown(ride.id)) {
@@ -242,12 +244,16 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
     final isMr = strings.isMr;
     final user = ref.watch(currentUserProvider);
     final repoState = ref.watch(rideRepositoryProvider);
-    final customerId = user?.id ?? repoState.activeRide?.customerId ?? DemoData.demoCustomer.id;
-    final activeRide = repoState.activeRide ??
-        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    final activeRide = user == null
+        ? null
+        : (repoState.activeRide?.customerId == user.id
+            ? repoState.activeRide
+            : ref
+                .read(rideRepositoryProvider.notifier)
+                .getActiveRideForCustomer(user.id));
     final allDrivers = ref.watch(driverRepositoryProvider);
 
-    final isCustomerOwner = user == null || activeRide?.customerId == user.id;
+    final isCustomerOwner = user != null && activeRide?.customerId == user.id;
 
     if (activeRide == null || !isCustomerOwner) {
       return ResponsiveContainer(
@@ -347,23 +353,23 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: context.elevatedAdaptive,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.borderAdaptive),
                       ),
                       child: Text(
                         activeRide.id,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
+                          color: context.textSecondaryAdaptive,
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       activeRide.createdAt,
-                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                      style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
                     ),
                   ],
                 ),
@@ -397,9 +403,9 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.surfaceAdaptive,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.borderAdaptive),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.04),
@@ -428,12 +434,18 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                activeRide.driverName ?? (assignedDriver?.name ?? 'Ramesh Shinde'),
+                                activeRide.driverName ??
+                                    assignedDriver?.name ??
+                                    (isMr ? 'नियुक्त चालक' : 'Assigned Driver'),
                                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                activeRide.autoNumber ?? (assignedDriver?.autoNumber ?? 'MH-25-AZ-4589'),
+                                activeRide.autoNumber ??
+                                    assignedDriver?.autoNumber ??
+                                    (isMr
+                                        ? 'वाहन क्रमांक उपलब्ध नाही'
+                                        : 'Vehicle number unavailable'),
                                 style: const TextStyle(
                                   fontSize: 13,
                                   color: AppColors.textSecondary,
@@ -450,9 +462,13 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    isMr ? '• धाराशिव स्थानिक चालक' : '• Dharashiv Local Driver',
-                                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                  Flexible(
+                                    child: Text(
+                                      isMr ? '• धाराशिव स्थानिक चालक' : '• Dharashiv Local Driver',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -460,23 +476,53 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                           ),
                         ),
                         // Call Driver Action
-                        Material(
-                          color: AppColors.primaryLight,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => _makePhoneCall(
-                              activeRide.driverPhone ?? (assignedDriver?.phone ?? BrandConfig.supportPhone),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: BrandConfig.accentYellow),
+                        Builder(
+                          builder: (context) {
+                            final driverPhone =
+                                activeRide.driverPhone ?? assignedDriver?.phone;
+                            final hasPhone =
+                                driverPhone != null && driverPhone.trim().isNotEmpty;
+                            return Material(
+                              color: hasPhone
+                                  ? AppColors.primaryLight
+                                  : context.elevatedAdaptive,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: hasPhone
+                                    ? () => _makePhoneCall(driverPhone)
+                                    : () {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              isMr
+                                                  ? 'चालकाचा फोन नंबर उपलब्ध नाही'
+                                                  : 'Driver phone number unavailable',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: hasPhone
+                                          ? BrandConfig.accentYellow
+                                          : context.borderAdaptive,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.phone,
+                                    color: hasPhone
+                                        ? BrandConfig.textPrimaryBlack
+                                        : context.textMutedAdaptive,
+                                    size: 22,
+                                  ),
+                                ),
                               ),
-                              child: const Icon(Icons.phone, color: BrandConfig.textPrimaryBlack, size: 22),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -598,9 +644,9 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 children: [
@@ -615,7 +661,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                         decoration: BoxDecoration(
                           color: AppColors.success,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: context.surfaceAdaptive, width: 2),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -625,21 +671,25 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                           children: [
                             Text(
                               strings.pickupLocation.toUpperCase(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textMuted,
+                                color: context.textMutedAdaptive,
                               ),
                             ),
                             const SizedBox(height: 1),
                             Text(
                               activeRide.pickup.placeName,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                                color: context.textPrimaryAdaptive,
+                              ),
                             ),
                             if (activeRide.pickup.address.isNotEmpty)
                               Text(
                                 activeRide.pickup.address,
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                               ),
                           ],
                         ),
@@ -655,13 +705,13 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                       ),
                     ],
                   ),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 5),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 5),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: SizedBox(
                         height: 18,
-                        child: VerticalDivider(color: Color(0xFFCED4DA), thickness: 1.5),
+                        child: VerticalDivider(color: context.borderAdaptive, thickness: 1.5),
                       ),
                     ),
                   ),
@@ -676,7 +726,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                         decoration: BoxDecoration(
                           color: AppColors.error,
                           borderRadius: BorderRadius.circular(2.5),
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: context.surfaceAdaptive, width: 2),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -686,21 +736,25 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                           children: [
                             Text(
                               strings.destinationLocation.toUpperCase(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textMuted,
+                                color: context.textMutedAdaptive,
                               ),
                             ),
                             const SizedBox(height: 1),
                             Text(
                               activeRide.destination.placeName,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                                color: context.textPrimaryAdaptive,
+                              ),
                             ),
                             if (activeRide.destination.address.isNotEmpty)
                               Text(
                                 activeRide.destination.address,
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                               ),
                           ],
                         ),
@@ -716,7 +770,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                       ),
                     ],
                   ),
-                  const Divider(height: 22, color: AppColors.border),
+                  Divider(height: 22, color: context.borderAdaptive),
 
                   // Fare & Distance Row
                   Row(
@@ -727,21 +781,21 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                         children: [
                           Text(
                             isRideCompleted ? strings.finalFare : strings.estimatedFare,
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            style: TextStyle(fontSize: 12, color: context.textSecondaryAdaptive),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '₹${(activeRide.finalFare ?? activeRide.suggestedFare).toStringAsFixed(0)}',
-                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: context.textPrimaryAdaptive),
                           ),
                         ],
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: context.elevatedAdaptive,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.border),
+                          border: Border.all(color: context.borderAdaptive),
                         ),
                         child: Text(
                           '${routeEstimate.distanceKm} km • ~${routeEstimate.estimatedDurationMinutes}m',
@@ -892,7 +946,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
         liveStatusTitle = isMr ? 'प्रवास सुरू (Ride Started)' : 'Ride Started';
         liveStatusDesc = isMr ? 'गंतव्य स्थानाकडे प्रवास सुरू आहे.' : 'Trip in progress to your destination.';
         liveStatusIcon = Icons.electric_rickshaw;
-        liveStatusColor = BrandConfig.textPrimaryBlack;
+        liveStatusColor = context.isDarkMode ? BrandConfig.accentYellow : BrandConfig.textPrimaryBlack;
         break;
       case RideStatus.rideCompleted:
         liveStatusTitle = isMr ? 'प्रवास पूर्ण (Ride Completed)' : 'Ride Completed';
@@ -911,9 +965,9 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.surfaceAdaptive,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.borderAdaptive),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.03),
@@ -948,7 +1002,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                       const SizedBox(height: 1),
                       Text(
                         liveStatusDesc,
-                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                       ),
                     ],
                   ),
@@ -967,13 +1021,13 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
 
               final Color circleBg = isPassed
                   ? AppColors.success
-                  : (isCurrent ? BrandConfig.accentYellow : const Color(0xFFF1F3F5));
+                  : (isCurrent ? BrandConfig.accentYellow : context.elevatedAdaptive);
               final Color circleBorder = isPassed
                   ? AppColors.success
-                  : (isCurrent ? BrandConfig.textPrimaryBlack : const Color(0xFFCED4DA));
+                  : (isCurrent ? BrandConfig.textPrimaryBlack : context.borderAdaptive);
               final Color textColor = isCurrent
-                  ? BrandConfig.textPrimaryBlack
-                  : (isPassed ? AppColors.success : AppColors.textMuted);
+                  ? (context.isDarkMode ? BrandConfig.accentYellow : BrandConfig.textPrimaryBlack)
+                  : (isPassed ? AppColors.success : context.textMutedAdaptive);
 
               return Expanded(
                 child: Row(
@@ -996,7 +1050,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                                       ? const Icon(Icons.radio_button_checked, size: 14, color: BrandConfig.textPrimaryBlack)
                                       : Text(
                                           '${index + 1}',
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted),
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.textMutedAdaptive),
                                         )),
                             ),
                           ),
@@ -1021,7 +1075,7 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
                         width: 10,
                         height: 2,
                         margin: const EdgeInsets.only(bottom: 16),
-                        color: index < currentStep ? AppColors.success : const Color(0xFFDEE2E6),
+                        color: index < currentStep ? AppColors.success : context.borderAdaptive,
                       ),
                   ],
                 ),

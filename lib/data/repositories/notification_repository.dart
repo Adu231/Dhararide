@@ -7,10 +7,16 @@ import '../models/notification_settings_model.dart';
 class NotificationRepositoryState {
   final List<NotificationModel> notifications;
   final NotificationCategory activeFilter;
+  final bool isLoading;
+  final String? errorMessage;
+  final bool isOffline;
 
   const NotificationRepositoryState({
     required this.notifications,
     this.activeFilter = NotificationCategory.all,
+    this.isLoading = false,
+    this.errorMessage,
+    this.isOffline = false,
   });
 
   List<NotificationModel> get filteredNotifications {
@@ -37,10 +43,17 @@ class NotificationRepositoryState {
   NotificationRepositoryState copyWith({
     List<NotificationModel>? notifications,
     NotificationCategory? activeFilter,
+    bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
+    bool? isOffline,
   }) {
     return NotificationRepositoryState(
       notifications: notifications ?? this.notifications,
       activeFilter: activeFilter ?? this.activeFilter,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      isOffline: isOffline ?? this.isOffline,
     );
   }
 }
@@ -88,6 +101,22 @@ class NotificationRepositoryNotifier extends Notifier<NotificationRepositoryStat
 
   void addNotification(NotificationModel item) {
     state = state.copyWith(notifications: [item, ...state.notifications]);
+  }
+
+  void setLoading(bool loading) {
+    state = state.copyWith(isLoading: loading, clearError: loading);
+  }
+
+  void setLoadError(String message, {bool isOffline = false}) {
+    state = state.copyWith(
+      isLoading: false,
+      errorMessage: message,
+      isOffline: isOffline,
+    );
+  }
+
+  void clearError() {
+    state = state.copyWith(clearError: true, isOffline: false);
   }
 }
 

@@ -103,6 +103,22 @@ class AppStrings {
   String get otpSentToNotice => isMr ? 'या नंबरवर OTP पाठवला आहे' : 'Enter 4-digit OTP sent to';
   String get verifyAndContinue => isMr ? 'पडताळणी करा आणि पुढे जा' : 'Verify & Continue';
   String get resendOtpText => isMr ? 'OTP पुन्हा पाठवा' : 'Resend OTP';
+  String resendOtpIn(int seconds) =>
+      isMr ? 'OTP पुन्हा पाठवा (${seconds}s)' : 'Resend OTP (${seconds}s)';
+  String get invalidOtpFormatError =>
+      isMr ? 'कृपया वैध ४-अंकी OTP प्रविष्ट करा' : 'Please enter a valid 4-digit OTP';
+  String get otpExpiredError => isMr
+      ? 'OTP ची मुदत संपली आहे. कृपया नवीन OTP पुन्हा पाठवा.'
+      : 'OTP has expired. Please request a new OTP.';
+  String get otpExpiredBadge => isMr ? 'मुदत संपली' : 'Expired';
+  String otpExpiresIn(String formatted) =>
+      isMr ? 'मुदत शिल्लक: $formatted' : 'Expires in $formatted';
+  String incorrectOtpAttemptsRemaining(int remaining) => isMr
+      ? 'चुकीचा OTP. आणखी $remaining प्रयत्न शिल्लक आहेत.'
+      : 'Incorrect OTP. $remaining attempt(s) remaining.';
+  String get otpRetryLimitExhaustedError => isMr
+      ? 'OTP प्रयत्नांची कमाल मर्यादा संपली आहे. कृपया नवीन OTP मागवा.'
+      : 'Maximum OTP attempts reached. Please resend a new OTP.';
   String get changeMobileText => isMr ? 'नंबर बदला' : 'Change Number';
   String get completeCustomerProfile => isMr ? 'प्रोफाईल पूर्ण करा' : 'Complete Your Profile';
   String get completeProfileSubtitle => isMr ? 'प्रवास सुरू करण्यासाठी तुमचे नाव आणि भाषा निवडा' : 'Enter your name and language preference to start riding';
@@ -182,6 +198,28 @@ class AppStrings {
   // Status & Searching
   String get searchingNearby => isMr ? 'जवळपासच्या रिक्षांचा शोध घेत आहोत...' : 'Searching for nearby auto-rickshaws...';
   String get connectingDriver => isMr ? 'थेट संपर्क साधत आहोत (शून्य कमिशन)' : 'Direct connection (0% commission)';
+  String get noDriversTitle => isMr ? 'जवळपास चालक उपलब्ध नाहीत' : 'No Drivers Available Nearby';
+  String get noDriversSubtitle => isMr
+      ? 'सध्या तुमच्या पिकअप परिसरात कोणतीही रिक्षा उपलब्ध नाही. कृपया काही क्षणांनी पुन्हा शोधा.'
+      : 'No auto-rickshaws are currently available near your pickup location. Please retry in a moment.';
+  String get searchTimeoutTitle => isMr ? 'शोध वेळ संपली' : 'Driver Search Timed Out';
+  String get searchTimeoutSubtitle => isMr
+      ? 'कोणत्याही चालकाने अद्याप ही विनंती स्वीकारलेली नाही. तुम्ही पुन्हा शोध घेऊ शकता किंवा विनंती रद्द करू शकता.'
+      : 'No driver accepted the request in time. You can retry searching with the same ride request or cancel.';
+  String get searchFailureTitle => isMr ? 'चालक शोध अयशस्वी' : 'Unable to Search for Drivers';
+  String get searchFailureMessage => isMr
+      ? 'चालकांशी संपर्क साधताना नेटवर्क किंवा सर्व्हर त्रुटी आली. कृपया पुन्हा प्रयत्न करा.'
+      : 'Could not reach nearby drivers due to a network or service error. Please retry.';
+  String get searchOfflineTitle => isMr ? 'इंटरनेट कनेक्शन उपलब्ध नाही' : 'No Internet Connection';
+  String get searchOfflineMessage => isMr
+      ? 'कृपया इंटरनेट तपासा आणि तुमचा प्रवास शोध पुन्हा सुरू करा.'
+      : 'Check your mobile data or Wi-Fi connection and retry finding nearby drivers.';
+  String get retrySearch => isMr ? 'पुन्हा शोधा' : 'Retry Search';
+  String get driverAcceptedHeading => isMr ? 'चालकाने राइड स्वीकारली!' : 'Driver Accepted Your Ride!';
+  String get driverAcceptedSubtitle => isMr
+      ? 'तुमचा प्रवास निश्चित झाला आहे. थेट ट्रॅकिंगसाठी पुढे जा.'
+      : 'Your driver is confirmed and preparing to head to your pickup spot.';
+  String get viewLiveRide => isMr ? 'थेट प्रवास पहा' : 'View Live Ride';
   String get cancelRequest => isMr ? 'विनंती रद्द करा' : 'Cancel Request';
   String get rateYourExperience => isMr ? 'तुमच्या प्रवासाचा अनुभव कसा होता?' : 'How was your ride experience?';
   String get writeFeedback => isMr ? 'प्रतिक्रिया लिहा (ऐच्छिक)' : 'Write feedback (optional)';
@@ -312,4 +350,74 @@ class AppStrings {
   String get actionRideDeclinedSuccess => isMr ? 'राइड नाकारली' : 'Ride declined';
   String get actionRideCancelledSuccess => isMr ? 'राइड रद्द केली' : 'Ride cancelled';
   String get actionCalling => isMr ? 'कॉल सुरू करत आहोत...' : 'Calling...';
+
+  // Customer Edit Profile
+  String get editProfile => isMr ? 'प्रोफाईल संपादित करा' : 'Edit Profile';
+  String get editProfileSubtitle => isMr
+      ? 'तुमचे नाव अद्यतनित करा. नोंदणीकृत मोबाईल नंबर बदलता येत नाही.'
+      : 'Update your display name. Your registered mobile number cannot be changed.';
+  String get displayNameLabel => isMr ? 'ग्राहक नाव' : 'Display Name';
+  String get displayNameHint =>
+      isMr ? 'तुमचे पूर्ण नाव प्रविष्ट करा' : 'Enter your full name';
+  String get registeredMobileLabel =>
+      isMr ? 'नोंदणीकृत मोबाईल नंबर' : 'Registered Mobile Number';
+  String get mobileReadOnlyBadge => isMr ? 'फक्त वाचनीय' : 'Read-only';
+  String get mobileReadOnlyNote => isMr
+      ? 'सुरक्षिततेसाठी नोंदणीकृत मोबाईल नंबर निश्चित आहे आणि येथे बदलता येत नाही.'
+      : 'Your registered mobile number is fixed and cannot be modified here.';
+  String get saveChanges => isMr ? 'बदल जतन करा' : 'Save Changes';
+  String get savingChanges => isMr ? 'जतन करत आहे...' : 'Saving...';
+  String get profileUpdateSuccess => isMr
+      ? 'प्रोफाईल यशस्वीरित्या अद्यतनित केले'
+      : 'Profile updated successfully';
+  String get profileUpdateError => isMr
+      ? 'प्रोफाईल अद्यतनित करता आले नाही. कृपया पुन्हा प्रयत्न करा.'
+      : 'Unable to update profile. Please try again.';
+  String get profileValidationErrorBanner => isMr
+      ? 'कृपया जतन करण्यापूर्वी नावाची त्रुटी दुरुस्त करा.'
+      : 'Please fix the name validation error before saving.';
+  String get nameRequiredError =>
+      isMr ? 'कृपया तुमचे नाव प्रविष्ट करा' : 'Name is required';
+  String get nameTooShortError => isMr
+      ? 'नाव किमान २ अक्षरांचे असावे'
+      : 'Name must be at least 2 characters';
+  String get nameTooLongError => isMr
+      ? 'नाव ५० अक्षरांपेक्षा जास्त नसावे'
+      : 'Name cannot exceed 50 characters';
+  String get nameInvalidError => isMr
+      ? 'कृपया नावामध्ये फक्त वैध अक्षरे आणि स्पेस वापरा'
+      : 'Please enter a valid name using letters only';
+
+  // Driver Edit Profile & KYC Access Restriction
+  String get driverEditProfileSubtitle => isMr
+      ? 'फक्त तुमचे चालक नाव संपादित करा. मोबाईल नंबर व वाहनाचा तपशील निश्चित आहे.'
+      : 'Only your display name can be edited. Mobile number and vehicle details are read-only.';
+  String get driverDisplayNameLabel =>
+      isMr ? 'चालक नाव' : 'Driver Display Name';
+  String get vehicleDetailsReadOnlyTitle =>
+      isMr ? 'ऑटो रिक्षा तपशील' : 'Auto-Rickshaw Details';
+  String get kycStatusOnlyTitle =>
+      isMr ? 'KYC पडताळणी स्थिती' : 'KYC Verification Status';
+  String get kycDocsRestrictedNote => isMr
+      ? 'सुरक्षिततेसाठी KYC कागदपत्रे फक्त Admin तपासणीसाठी राखीव आहेत. चालक पॅनेलमध्ये कागदपत्रे, फाइल नावे किंवा प्रीव्ह्यू उपलब्ध नाहीत.'
+      : 'For security, KYC documents are restricted to Admin review only and cannot be viewed, downloaded, or accessed in the Driver Panel.';
+  String get vehicleOrKycCorrectionNote => isMr
+      ? 'मोबाईल नंबर, वाहन तपशील किंवा KYC दुरुस्तीसाठी मदत व साहाय्य (Help & Support) द्वारे Admin कडे विनंती पाठवा.'
+      : 'Vehicle or KYC correction requests must go through Help & Support for Admin review.';
+  String get requestCorrectionViaSupport => isMr
+      ? 'मदत व साहाय्य द्वारे दुरुस्ती विनंती करा'
+      : 'Request Correction via Help & Support';
+
+  String kycStatusLabel(DriverVerificationStatus status) {
+    switch (status) {
+      case DriverVerificationStatus.approved:
+        return isMr ? 'मंजूर (Approved)' : 'Approved';
+      case DriverVerificationStatus.pending:
+        return isMr ? 'प्रलंबित (Pending)' : 'Pending';
+      case DriverVerificationStatus.rejected:
+        return isMr ? 'नाकारलेले (Rejected)' : 'Rejected';
+      case DriverVerificationStatus.suspended:
+        return isMr ? 'निलंबित (Suspended)' : 'Suspended';
+    }
+  }
 }

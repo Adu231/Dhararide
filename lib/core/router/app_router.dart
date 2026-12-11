@@ -23,18 +23,58 @@ import '../../features/customer/rating_screen.dart';
 import '../../features/customer/customer_rides_screen.dart';
 import '../../features/customer/customer_notifications_screen.dart';
 import '../../features/customer/customer_profile_screen.dart';
+import '../../features/customer/customer_edit_profile_screen.dart';
 
 import '../../features/driver/driver_shell.dart';
 import '../../features/driver/driver_home_screen.dart';
 import '../../features/driver/driver_rides_screen.dart';
 import '../../features/driver/driver_profile_screen.dart';
+import '../../features/driver/driver_edit_profile_screen.dart';
+import '../../features/driver/driver_documents_screen.dart';
 import '../../features/driver/active_ride_driver_screen.dart';
 import '../../features/driver/pending_approval_screen.dart';
 
 import '../../features/common/ride_detail_screen.dart';
+import '../../features/common/legal_policies_screen.dart';
 import '../../features/notifications/notification_settings_screen.dart';
+import '../../features/support/help_support_screen.dart';
+import '../../features/support/faq_screen.dart';
+import '../../features/support/submit_complaint_screen.dart';
+import '../../features/support/complaint_history_screen.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
+CustomTransitionPage<void> _buildFadeSlidePage(
+  GoRouterState state,
+  Widget child, {
+  Offset beginOffset = const Offset(0.04, 0),
+  Duration duration = const Duration(milliseconds: 240),
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: duration,
+    reverseTransitionDuration: const Duration(milliseconds: 180),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final fade = FadeTransition(opacity: curved, child: child);
+      if (beginOffset == Offset.zero) {
+        return fade;
+      }
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: beginOffset,
+          end: Offset.zero,
+        ).animate(curved),
+        child: fade,
+      );
+    },
+  );
+}
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -100,25 +140,35 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/splash',
-        builder: (context, state) => const SplashScreen(),
+        pageBuilder: (context, state) => _buildFadeSlidePage(
+          state,
+          const SplashScreen(),
+          beginOffset: Offset.zero,
+        ),
       ),
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const OnboardingScreen()),
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const LoginScreen()),
       ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const RegisterScreen()),
       ),
       GoRoute(
         path: '/customer-register',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final phone = state.uri.queryParameters['phone'] ?? '';
-          return CustomerRegisterScreen(verifiedPhone: phone);
+          return _buildFadeSlidePage(
+            state,
+            CustomerRegisterScreen(verifiedPhone: phone),
+          );
         },
       ),
 
@@ -128,50 +178,82 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/customer/home',
-            builder: (context, state) => const CustomerHomeScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const CustomerHomeScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/customer/rides',
-            builder: (context, state) => const CustomerRidesScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const CustomerRidesScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/customer/notifications',
-            builder: (context, state) => const CustomerNotificationsScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const CustomerNotificationsScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/customer/profile',
-            builder: (context, state) => const CustomerProfileScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const CustomerProfileScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
         ],
       ),
 
       // Customer Flow Screens
       GoRoute(
+        path: '/customer/profile/edit',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const CustomerEditProfileScreen()),
+      ),
+      GoRoute(
         path: '/customer/fare-preview',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
           final pickup = extra?['pickup'] as LocationPointModel? ??
               const LocationPointModel(address: 'Dharashiv Central Bus Stand', placeName: 'Central Bus Stand');
           final destination = extra?['destination'] as LocationPointModel? ??
               const LocationPointModel(address: 'Civil Hospital', placeName: 'Civil Hospital');
-          return FarePreviewScreen(pickup: pickup, destination: destination);
+          return _buildFadeSlidePage(
+            state,
+            FarePreviewScreen(pickup: pickup, destination: destination),
+          );
         },
       ),
       GoRoute(
         path: '/customer/searching',
-        builder: (context, state) => const SearchingDriverScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const SearchingDriverScreen()),
       ),
       GoRoute(
         path: '/customer/active-ride',
-        builder: (context, state) => const ActiveRideCustomerScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const ActiveRideCustomerScreen()),
       ),
       GoRoute(
         path: '/customer/payment',
-        builder: (context, state) => const PaymentScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const PaymentScreen()),
       ),
       GoRoute(
         path: '/customer/rating',
-        builder: (context, state) => const RatingScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const RatingScreen()),
       ),
 
       // Driver Shell
@@ -180,46 +262,113 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/driver/home',
-            builder: (context, state) => const DriverHomeScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const DriverHomeScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/driver/rides',
-            builder: (context, state) => const DriverRidesScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const DriverRidesScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/driver/notifications',
-            builder: (context, state) => const CustomerNotificationsScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const CustomerNotificationsScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
           GoRoute(
             path: '/driver/profile',
-            builder: (context, state) => const DriverProfileScreen(),
+            pageBuilder: (context, state) => _buildFadeSlidePage(
+              state,
+              const DriverProfileScreen(),
+              beginOffset: Offset.zero,
+              duration: const Duration(milliseconds: 180),
+            ),
           ),
         ],
       ),
 
       // Driver Flow Screens
       GoRoute(
+        path: '/driver/profile/edit',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const DriverEditProfileScreen()),
+      ),
+      GoRoute(
         path: '/driver/active-ride',
-        builder: (context, state) => const ActiveRideDriverScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const ActiveRideDriverScreen()),
       ),
       GoRoute(
         path: '/driver/pending',
-        builder: (context, state) => const PendingApprovalScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const PendingApprovalScreen()),
+      ),
+      GoRoute(
+        path: '/driver/documents',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const DriverDocumentsScreen()),
       ),
 
       // Common Receipt
       GoRoute(
         path: '/ride-detail',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final ride = state.extra as RideModel;
-          return RideDetailScreen(ride: ride);
+          return _buildFadeSlidePage(state, RideDetailScreen(ride: ride));
         },
+      ),
+
+      // Support, Complaints & Legal
+      GoRoute(
+        path: '/support',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const HelpSupportScreen()),
+      ),
+      GoRoute(
+        path: '/support/faq',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const FaqScreen()),
+      ),
+      GoRoute(
+        path: '/support/submit-complaint',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const SubmitComplaintScreen()),
+      ),
+      GoRoute(
+        path: '/support/report-issue',
+        pageBuilder: (context, state) => _buildFadeSlidePage(
+          state,
+          const SubmitComplaintScreen(isIssueReport: true),
+        ),
+      ),
+      GoRoute(
+        path: '/support/complaints',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const ComplaintHistoryScreen()),
+      ),
+      GoRoute(
+        path: '/legal',
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const LegalPoliciesScreen()),
       ),
 
       // Notification Settings
       GoRoute(
         path: '/notifications/settings',
-        builder: (context, state) => const NotificationSettingsScreen(),
+        pageBuilder: (context, state) =>
+            _buildFadeSlidePage(state, const NotificationSettingsScreen()),
       ),
     ],
   );

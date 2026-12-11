@@ -3,21 +3,92 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_state_widgets.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/responsive_container.dart';
-import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
+import 'customer_edit_profile_screen.dart';
 
-class CustomerProfileScreen extends ConsumerWidget {
+class CustomerProfileScreen extends ConsumerStatefulWidget {
   const CustomerProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider) ?? DemoData.demoCustomer;
+  ConsumerState<CustomerProfileScreen> createState() =>
+      _CustomerProfileScreenState();
+}
+
+class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
+  bool _isRefreshing = false;
+
+  Future<void> _handleRefresh() async {
+    setState(() => _isRefreshing = true);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    setState(() => _isRefreshing = false);
+  }
+
+  Future<void> _openEditProfile() async {
+    bool? updated;
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      updated = await router.push<bool>('/customer/profile/edit');
+    } else {
+      updated = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => const CustomerEditProfileScreen(),
+        ),
+      );
+    }
+
+    if (!mounted || updated != true) return;
+    final strings = ref.read(stringsProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(strings.profileUpdateSuccess),
+        backgroundColor: AppColors.success,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
     final strings = ref.watch(stringsProvider);
     final isMr = strings.isMr;
+
+    if (user == null) {
+      return ResponsiveContainer(
+        appBar: AppBar(
+          title: Text(strings.tabProfile),
+          centerTitle: false,
+        ),
+        child: _isRefreshing
+            ? const SingleChildScrollView(
+                physics: NeverScrollableScrollPhysics(),
+                child: AppSkeletonProfile(),
+              )
+            : RefreshIndicator(
+                color: BrandConfig.accentYellowDark,
+                onRefresh: _handleRefresh,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+                  child: AppEmptyState(
+                    icon: Icons.person_off_outlined,
+                    title: isMr ? 'प्रोफाइल उपलब्ध नाही' : 'Profile Unavailable',
+                    subtitle: isMr
+                        ? 'तुमचे प्रोफाइल पाहण्यासाठी कृपया लॉगिन करा.'
+                        : 'Please sign in to view your customer profile.',
+                    actionLabel: isMr ? 'लॉगिन करा' : 'Go to Login',
+                    onAction: () => context.go('/login'),
+                  ),
+                ),
+              ),
+      );
+    }
+
     final activeLang = ref.watch(languageProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -33,9 +104,18 @@ class CustomerProfileScreen extends ConsumerWidget {
         title: Text(strings.tabProfile),
         centerTitle: false,
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Column(
+      child: _isRefreshing
+          ? const SingleChildScrollView(
+              physics: NeverScrollableScrollPhysics(),
+              child: AppSkeletonProfile(),
+            )
+          : RefreshIndicator(
+              color: BrandConfig.accentYellowDark,
+              onRefresh: _handleRefresh,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
           children: [
             // User Avatar & Identity Card
             Container(
@@ -110,6 +190,29 @@ class CustomerProfileScreen extends ConsumerWidget {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _openEditProfile,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: onSurface,
+                        side: BorderSide(color: borderColor),
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: Text(
+                        strings.editProfile,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -244,6 +347,34 @@ class CustomerProfileScreen extends ConsumerWidget {
                       style: TextStyle(fontSize: 11, color: secondaryText),
                     ),
                   ),
+                  const Divider(height: 16),
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.help_outline_rounded, size: 20, color: onSurface),
+                    title: Text(
+                      isMr ? 'मदत, FAQ आणि तक्रारी' : 'Help, FAQ & Complaints',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: onSurface),
+                    ),
+                    subtitle: Text(
+                      isMr ? 'तक्रार नोंदवा, समस्या कळवा व FAQ पहा' : 'Submit complaint, report issue & track status',
+                      style: TextStyle(fontSize: 11, color: secondaryText),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: secondaryText),
+                    onTap: () => context.push('/support'),
+                  ),
+                  const Divider(height: 16),
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.privacy_tip_outlined, size: 20, color: onSurface),
+                    title: Text(
+                      isMr ? 'गोपनीयता धोरण व अटी' : 'Privacy Policy & Terms',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: onSurface),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: secondaryText),
+                    onTap: () => context.push('/legal'),
+                  ),
                 ],
                 ),
               ),
@@ -280,6 +411,7 @@ class CustomerProfileScreen extends ConsumerWidget {
           ],
         ),
       ),
+    ),
     );
   }
 

@@ -56,7 +56,7 @@ export const SupportPage: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {(['all', 'open', 'inProgress', 'resolved'] as const).map((s) => (
+        {(['all', 'open', 'inReview', 'resolved', 'closed'] as const).map((s) => (
           <button
             key={s}
             onClick={() => setStatusFilter(s)}
@@ -66,7 +66,7 @@ export const SupportPage: React.FC = () => {
                 : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
             }`}
           >
-            {s === 'all' ? 'All Tickets' : s === 'inProgress' ? 'In Progress' : s.charAt(0).toUpperCase() + s.slice(1)}
+            {s === 'all' ? 'All Tickets' : s === 'inReview' ? 'In Review' : s.charAt(0).toUpperCase() + s.slice(1)}
           </button>
         ))}
       </div>
@@ -128,8 +128,9 @@ export const SupportPage: React.FC = () => {
                 className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white font-semibold"
               >
                 <option value="open">Open</option>
-                <option value="inProgress">In Progress</option>
+                <option value="inReview">In Review</option>
                 <option value="resolved">Resolved</option>
+                <option value="closed">Closed</option>
               </select>
             </div>
             <div>

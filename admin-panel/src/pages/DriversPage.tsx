@@ -23,7 +23,11 @@ const DOCUMENT_LABELS: Record<string, string> = {
   drivingLicenceBack: 'Driving Licence – Back Side',
   rcBook: 'Vehicle RC Book',
   driverPhoto: 'Driver Profile Photo',
+  driverProfilePhoto: 'Driver Profile Photo',
 };
+
+const isDriverSuspended = (driver: DriverModel): boolean =>
+  Boolean(driver.isSuspended) || driver.verificationStatus === 'suspended';
 
 export const DriversPage: React.FC = () => {
   const [drivers, setDrivers] = useState<DriverModel[]>([]);
@@ -65,7 +69,14 @@ export const DriversPage: React.FC = () => {
 
   const filtered = useMemo(() => {
     return drivers.filter((d) => {
-      const matchesTab = tab === 'all' || d.verificationStatus === tab;
+      const suspended = isDriverSuspended(d);
+      const matchesTab =
+        tab === 'all' ||
+        (tab === 'suspended'
+          ? suspended
+          : tab === 'approved'
+            ? d.verificationStatus === 'approved' && !suspended
+            : d.verificationStatus === tab);
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -106,7 +117,7 @@ export const DriversPage: React.FC = () => {
   const handleToggleSuspend = async (driver: DriverModel) => {
     setActionLoading(true);
     try {
-      const shouldSuspend = driver.verificationStatus !== 'suspended';
+      const shouldSuspend = !isDriverSuspended(driver);
       await adminService.setDriverSuspension(driver.id, shouldSuspend);
       await loadData();
     } finally {
@@ -127,9 +138,9 @@ export const DriversPage: React.FC = () => {
   const tabs: { key: 'all' | DriverVerificationStatus; label: string }[] = [
     { key: 'all', label: `All Drivers (${drivers.length})` },
     { key: 'pending', label: `Pending (${drivers.filter((d) => d.verificationStatus === 'pending').length})` },
-    { key: 'approved', label: `Approved (${drivers.filter((d) => d.verificationStatus === 'approved').length})` },
+    { key: 'approved', label: `Approved (${drivers.filter((d) => d.verificationStatus === 'approved' && !isDriverSuspended(d)).length})` },
     { key: 'rejected', label: `Rejected (${drivers.filter((d) => d.verificationStatus === 'rejected').length})` },
-    { key: 'suspended', label: `Suspended (${drivers.filter((d) => d.verificationStatus === 'suspended').length})` },
+    { key: 'suspended', label: `Suspended (${drivers.filter((d) => isDriverSuspended(d)).length})` },
   ];
 
   return (
@@ -217,7 +228,12 @@ export const DriversPage: React.FC = () => {
                         <span className="font-bold">{d.totalRides}</span> rides • ⭐ {d.rating.toFixed(1)}
                       </td>
                       <td className="py-3 px-4">
-                        <StatusBadge status={d.verificationStatus} />
+                        <div className="flex flex-wrap gap-1">
+                          <StatusBadge status={d.verificationStatus} />
+                          {d.isSuspended && d.verificationStatus !== 'suspended' && (
+                            <StatusBadge status="suspended" />
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <button
@@ -246,6 +262,10 @@ export const DriversPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-black text-[#111111]">{selectedDriver.name}</h2>
                   <StatusBadge status={selectedDriver.verificationStatus} />
+                  {selectedDriver.isSuspended &&
+                    selectedDriver.verificationStatus !== 'suspended' && (
+                      <StatusBadge status="suspended" />
+                    )}
                 </div>
                 <p className="text-xs text-gray-500 mt-0.5">
                   +91 {selectedDriver.phone} • {selectedDriver.autoNumber} • UPI: {selectedDriver.upiId || 'Not set'}
@@ -283,17 +303,17 @@ export const DriversPage: React.FC = () => {
                 </button>
               )}
               {(selectedDriver.verificationStatus === 'approved' ||
-                selectedDriver.verificationStatus === 'suspended') && (
+                isDriverSuspended(selectedDriver)) && (
                 <button
                   disabled={actionLoading}
                   onClick={() => handleToggleSuspend(selectedDriver)}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold ${
-                    selectedDriver.verificationStatus === 'suspended'
+                    isDriverSuspended(selectedDriver)
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       : 'bg-amber-50 text-amber-800 border border-amber-200'
                   }`}
                 >
-                  {selectedDriver.verificationStatus === 'suspended' ? (
+                  {isDriverSuspended(selectedDriver) ? (
                     <>
                       <ShieldCheck className="w-4 h-4" /> Reactivate Driver
                     </>

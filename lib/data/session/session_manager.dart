@@ -10,11 +10,32 @@ class CurrentUserNotifier extends Notifier<UserModel?> {
   @override
   UserModel? build() => null;
 
-  void login(UserModel user, {bool persist = true}) {
+  /// Updates the active user in session state.
+  ///
+  /// When [persist] is true, persists user profile data only unless an explicit
+  /// backend-issued [accessToken] is supplied. Never generates synthetic JWTs or
+  /// overwrites existing auth tokens during profile/language updates.
+  void login(
+    UserModel user, {
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAt,
+    bool persist = true,
+  }) {
     state = user;
-    if (persist) {
-      final token = 'jwt_dharride_${user.id}_${DateTime.now().millisecondsSinceEpoch}';
-      AuthSessionService().saveSession(user: user, token: token);
+    if (!persist) return;
+
+    final sessionService = AuthSessionService();
+    final trimmedToken = accessToken?.trim();
+    if (trimmedToken != null && trimmedToken.isNotEmpty) {
+      sessionService.saveSession(
+        user: user,
+        token: trimmedToken,
+        refreshToken: refreshToken,
+        expiresAt: expiresAt,
+      );
+    } else {
+      sessionService.saveUserProfile(user);
     }
   }
 
@@ -23,11 +44,35 @@ class CurrentUserNotifier extends Notifier<UserModel?> {
     AuthSessionService().clearSession();
   }
 
-  void updateLanguage(AppLanguage language) {
+  /// Updates the active user's preferred language without touching auth tokens.
+  void updateLanguage(AppLanguage language, {bool persist = true}) {
     if (state != null) {
-      state = state!.copyWith(language: language);
-      final token = 'jwt_dharride_${state!.id}_${DateTime.now().millisecondsSinceEpoch}';
-      AuthSessionService().saveSession(user: state!, token: token);
+      final updatedUser = state!.copyWith(language: language);
+      state = updatedUser;
+      if (persist) {
+        AuthSessionService().saveUserProfile(updatedUser);
+      }
+    }
+  }
+
+  /// Updates the active user's display name in local state and cached user
+  /// profile without altering mobile number, role, or authentication tokens.
+  void updateProfileName(
+    String trimmedName, {
+    UserModel? fallbackUser,
+    bool persist = true,
+  }) {
+    final cleanName = trimmedName.trim();
+    if (cleanName.isEmpty) return;
+
+    final baseUser = state ?? fallbackUser;
+    if (baseUser == null) return;
+
+    final updatedUser = baseUser.copyWith(name: cleanName);
+    state = updatedUser;
+
+    if (persist) {
+      AuthSessionService().saveUserProfile(updatedUser);
     }
   }
 }
@@ -51,6 +96,15 @@ class CurrentDriverNotifier extends Notifier<DriverModel?> {
     if (state != null) {
       state = state!.copyWith(verificationStatus: status);
     }
+  }
+
+  /// Updates ONLY the active driver's display name without touching mobile, vehicle, or KYC.
+  void updateDisplayName(String trimmedName, {DriverModel? fallbackDriver}) {
+    final cleanName = trimmedName.trim();
+    if (cleanName.isEmpty) return;
+    final baseDriver = state ?? fallbackDriver;
+    if (baseDriver == null) return;
+    state = baseDriver.copyWith(name: cleanName);
   }
 }
 

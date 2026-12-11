@@ -7,7 +7,27 @@ enum DocumentType {
   drivingLicenceFront,
   drivingLicenceBack,
   rcBook,
-  driverProfilePhoto,
+  driverProfilePhoto;
+
+  static DocumentType fromJson(String? value) {
+    switch (value?.trim()) {
+      case 'aadhaarFront':
+        return DocumentType.aadhaarFront;
+      case 'aadhaarBack':
+        return DocumentType.aadhaarBack;
+      case 'drivingLicenceFront':
+        return DocumentType.drivingLicenceFront;
+      case 'drivingLicenceBack':
+        return DocumentType.drivingLicenceBack;
+      case 'rcBook':
+        return DocumentType.rcBook;
+      case 'driverProfilePhoto':
+      case 'driverPhoto': // consistent storage slot key alias
+        return DocumentType.driverProfilePhoto;
+      default:
+        return DocumentType.aadhaarFront;
+    }
+  }
 }
 
 extension DocumentTypeExtension on DocumentType {
@@ -89,6 +109,8 @@ class DriverDocumentItem {
   final DateTime uploadedAt;
   final bool isMasked;
   final String secureStorageKey;
+  final String? mimeType;
+  final String? signedPreviewUrl;
 
   const DriverDocumentItem({
     required this.type,
@@ -99,6 +121,8 @@ class DriverDocumentItem {
     required this.uploadedAt,
     this.isMasked = false,
     required this.secureStorageKey,
+    this.mimeType,
+    this.signedPreviewUrl,
   });
 
   String get formattedSize {
@@ -111,11 +135,36 @@ class DriverDocumentItem {
         'type': type.name,
         'fileName': fileName,
         'fileSizeBytes': fileSizeBytes,
-        'localPath': localPath,
-        'uploadedAt': uploadedAt.toIso8601String(),
+        if (localPath != null) 'localPath': localPath,
+        if (mimeType != null) 'mimeType': mimeType,
+        'uploadedAt': uploadedAt.toUtc().toIso8601String(),
         'isMasked': isMasked,
         'secureStorageKey': secureStorageKey,
+        if (signedPreviewUrl != null) 'signedPreviewUrl': signedPreviewUrl,
       };
+
+  factory DriverDocumentItem.fromJson(
+    Map<String, dynamic> json, {
+    DocumentType? fallbackType,
+  }) {
+    final parsedDate = DateTime.tryParse(
+          (json['uploadedAt'] as String?)?.trim() ?? '',
+        ) ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    return DriverDocumentItem(
+      type: json['type'] is String
+          ? DocumentType.fromJson(json['type'] as String)
+          : (fallbackType ?? DocumentType.aadhaarFront),
+      fileName: (json['fileName'] as String?) ?? '',
+      fileSizeBytes: (json['fileSizeBytes'] as num?)?.toInt() ?? 0,
+      localPath: json['localPath'] as String?,
+      mimeType: json['mimeType'] as String?,
+      uploadedAt: parsedDate.toUtc(),
+      isMasked: json['isMasked'] as bool? ?? false,
+      secureStorageKey: (json['secureStorageKey'] as String?) ?? '',
+      signedPreviewUrl: json['signedPreviewUrl'] as String?,
+    );
+  }
 }
 
 class DriverDocuments {
@@ -182,6 +231,60 @@ class DriverDocuments {
       maskedAadhaarLast4: maskedAadhaarLast4 ?? this.maskedAadhaarLast4,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        if (aadhaarFront != null) 'aadhaarFront': aadhaarFront!.toJson(),
+        if (aadhaarBack != null) 'aadhaarBack': aadhaarBack!.toJson(),
+        if (drivingLicenceFront != null)
+          'drivingLicenceFront': drivingLicenceFront!.toJson(),
+        if (drivingLicenceBack != null)
+          'drivingLicenceBack': drivingLicenceBack!.toJson(),
+        if (rcBook != null) 'rcBook': rcBook!.toJson(),
+        if (driverPhoto != null) 'driverPhoto': driverPhoto!.toJson(),
+        'documentConsentGiven': documentConsentGiven,
+        if (consentTimestamp != null)
+          'consentTimestamp': consentTimestamp!.toUtc().toIso8601String(),
+        if (maskedAadhaarLast4 != null)
+          'maskedAadhaarLast4': maskedAadhaarLast4,
+      };
+
+  factory DriverDocuments.fromJson(Map<String, dynamic> json) {
+    DriverDocumentItem? parseItem(String key, DocumentType docType) {
+      final raw = json[key];
+      if (raw is Map<String, dynamic>) {
+        return DriverDocumentItem.fromJson(raw, fallbackType: docType);
+      }
+      if (raw is Map) {
+        return DriverDocumentItem.fromJson(
+          Map<String, dynamic>.from(raw),
+          fallbackType: docType,
+        );
+      }
+      return null;
+    }
+
+    final driverPhotoRaw =
+        parseItem('driverPhoto', DocumentType.driverProfilePhoto) ??
+            parseItem('driverProfilePhoto', DocumentType.driverProfilePhoto);
+    final rawConsentTs = json['consentTimestamp'] as String?;
+
+    return DriverDocuments(
+      aadhaarFront: parseItem('aadhaarFront', DocumentType.aadhaarFront),
+      aadhaarBack: parseItem('aadhaarBack', DocumentType.aadhaarBack),
+      drivingLicenceFront:
+          parseItem('drivingLicenceFront', DocumentType.drivingLicenceFront),
+      drivingLicenceBack:
+          parseItem('drivingLicenceBack', DocumentType.drivingLicenceBack),
+      rcBook: parseItem('rcBook', DocumentType.rcBook),
+      driverPhoto: driverPhotoRaw,
+      documentConsentGiven: json['documentConsentGiven'] as bool? ??
+          json['aadhaarConsentGiven'] as bool? ??
+          false,
+      consentTimestamp:
+          rawConsentTs != null ? DateTime.tryParse(rawConsentTs)?.toUtc() : null,
+      maskedAadhaarLast4: json['maskedAadhaarLast4'] as String?,
+    );
+  }
 }
 
 class DriverModel {
@@ -193,6 +296,8 @@ class DriverModel {
   final String upiId;
   final String? upiQrUrl;
   final DriverVerificationStatus verificationStatus;
+  final String? rejectionReason;
+  final bool isSuspended;
   final DriverAvailability availability;
   final double rating;
   final int totalRides;
@@ -214,6 +319,8 @@ class DriverModel {
     required this.upiId,
     this.upiQrUrl,
     this.verificationStatus = DriverVerificationStatus.pending,
+    this.rejectionReason,
+    this.isSuspended = false,
     this.availability = DriverAvailability.offline,
     this.rating = 4.8,
     this.totalRides = 0,
@@ -227,6 +334,13 @@ class DriverModel {
     this.documents,
   });
 
+  /// Logical suspension helper separating account suspension from KYC approval.
+  bool get isAccountSuspended =>
+      isSuspended || verificationStatus == DriverVerificationStatus.suspended;
+
+  bool get isKycApproved =>
+      verificationStatus == DriverVerificationStatus.approved && !isSuspended;
+
   DriverModel copyWith({
     String? id,
     String? userId,
@@ -236,6 +350,8 @@ class DriverModel {
     String? upiId,
     String? upiQrUrl,
     DriverVerificationStatus? verificationStatus,
+    String? rejectionReason,
+    bool? isSuspended,
     DriverAvailability? availability,
     double? rating,
     int? totalRides,
@@ -257,6 +373,8 @@ class DriverModel {
       upiId: upiId ?? this.upiId,
       upiQrUrl: upiQrUrl ?? this.upiQrUrl,
       verificationStatus: verificationStatus ?? this.verificationStatus,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      isSuspended: isSuspended ?? this.isSuspended,
       availability: availability ?? this.availability,
       rating: rating ?? this.rating,
       totalRides: totalRides ?? this.totalRides,
@@ -268,6 +386,66 @@ class DriverModel {
       h3Index: h3Index ?? this.h3Index,
       createdAt: createdAt ?? this.createdAt,
       documents: documents ?? this.documents,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'name': name,
+        'phone': phone,
+        'autoNumber': autoNumber,
+        if (upiId.isNotEmpty) 'upiId': upiId,
+        if (upiQrUrl != null) 'upiQrUrl': upiQrUrl,
+        'verificationStatus': verificationStatus.name,
+        if (rejectionReason != null) 'rejectionReason': rejectionReason,
+        'isSuspended': isSuspended,
+        'availability': availability.name,
+        'rating': rating,
+        'totalRides': totalRides,
+        'totalEarnings': totalEarnings,
+        if (profileImage != null) 'profileImage': profileImage,
+        if (currentLatitude != null) 'currentLatitude': currentLatitude,
+        if (currentLongitude != null) 'currentLongitude': currentLongitude,
+        if (lastLocationUpdate != null)
+          'lastLocationUpdate': lastLocationUpdate!.toUtc().toIso8601String(),
+        if (h3Index != null) 'h3Index': h3Index,
+        'createdAt': normalizeIsoUtcTimestamp(createdAt, fallbackToNow: true),
+        if (documents != null) 'documents': documents!.toJson(),
+      };
+
+  factory DriverModel.fromJson(Map<String, dynamic> json) {
+    final status =
+        DriverVerificationStatus.fromJson(json['verificationStatus'] as String?);
+    final rawLastLoc = json['lastLocationUpdate'] as String?;
+    final rawDocs = json['documents'];
+    return DriverModel(
+      id: (json['id'] as String?) ?? '',
+      userId: (json['userId'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      phone: (json['phone'] as String?) ?? '',
+      autoNumber: (json['autoNumber'] as String?) ?? '',
+      upiId: (json['upiId'] as String?) ?? '',
+      upiQrUrl: json['upiQrUrl'] as String?,
+      verificationStatus: status,
+      rejectionReason: json['rejectionReason'] as String?,
+      isSuspended: json['isSuspended'] as bool? ??
+          (status == DriverVerificationStatus.suspended),
+      availability:
+          DriverAvailability.fromJson(json['availability'] as String?),
+      rating: (json['rating'] as num?)?.toDouble() ?? 4.8,
+      totalRides: (json['totalRides'] as num?)?.toInt() ?? 0,
+      totalEarnings: (json['totalEarnings'] as num?)?.toDouble() ?? 0.0,
+      profileImage: json['profileImage'] as String?,
+      currentLatitude: (json['currentLatitude'] as num?)?.toDouble(),
+      currentLongitude: (json['currentLongitude'] as num?)?.toDouble(),
+      lastLocationUpdate:
+          rawLastLoc != null ? DateTime.tryParse(rawLastLoc)?.toUtc() : null,
+      h3Index: json['h3Index'] as String?,
+      createdAt: normalizeIsoUtcTimestamp(json['createdAt'] as String?),
+      documents: rawDocs is Map
+          ? DriverDocuments.fromJson(Map<String, dynamic>.from(rawDocs))
+          : null,
     );
   }
 }

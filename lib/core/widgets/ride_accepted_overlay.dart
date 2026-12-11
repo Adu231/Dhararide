@@ -77,7 +77,8 @@ class _RideAcceptedOverlayState extends State<RideAcceptedOverlay> {
       widget.onCallDriver!();
       return;
     }
-    final phone = widget.notification.driverPhone ?? '9422054321';
+    final phone = widget.notification.driverPhone?.trim() ?? '';
+    if (phone.isEmpty) return;
     final cleanPhone = phone.replaceAll(RegExp(r'\s+'), '');
     final uri = Uri.parse('tel:$cleanPhone');
     if (await canLaunchUrl(uri)) {
@@ -99,8 +100,10 @@ class _RideAcceptedOverlayState extends State<RideAcceptedOverlay> {
         isDark ? AppColors.darkSurfaceElevated : BrandConfig.surfaceLight;
     final borderColor = isDark ? AppColors.darkBorder : BrandConfig.cardBorder;
     final isMr = widget.isMr;
-    final driverName = widget.notification.driverName ?? 'Ramesh Shinde';
-    final autoNumber = widget.notification.autoNumber ?? 'MH-25-AZ-4589';
+    final driverName = widget.notification.driverName ??
+        (isMr ? 'नियुक्त चालक' : 'Assigned Driver');
+    final autoNumber = widget.notification.autoNumber ??
+        (isMr ? 'धाराशिव ऑटो' : 'DharRide Auto');
     final pickup = widget.notification.pickupAddress ?? 'Dharashiv Central Bus Stand';
     final destination =
         widget.notification.destinationAddress ?? 'Government Civil Hospital';

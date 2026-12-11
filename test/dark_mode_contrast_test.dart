@@ -7,6 +7,7 @@ import 'package:dharride/core/theme/app_theme.dart';
 import 'package:dharride/core/widgets/status_badge.dart';
 import 'package:dharride/data/demo/demo_data.dart';
 import 'package:dharride/data/models/enums.dart';
+import 'package:dharride/data/session/session_manager.dart';
 import 'package:dharride/features/auth/login_screen.dart';
 import 'package:dharride/features/customer/customer_profile_screen.dart';
 import 'package:dharride/features/customer/customer_rides_screen.dart';
@@ -43,7 +44,21 @@ void main() {
     });
 
     testWidgets('CustomerProfileScreen renders user name in light color on dark card', (tester) async {
-      await tester.pumpWidget(_wrapDark(const CustomerProfileScreen()));
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(currentUserProvider.notifier).login(DemoData.demoCustomer, persist: false);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const CustomerProfileScreen(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final nameWidget = tester.widget<Text>(find.text(DemoData.demoCustomer.name));
@@ -51,7 +66,21 @@ void main() {
     });
 
     testWidgets('CustomerRidesScreen and StatusBadge render readable dark-mode text', (tester) async {
-      await tester.pumpWidget(_wrapDark(const CustomerRidesScreen()));
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(currentUserProvider.notifier).login(DemoData.demoCustomer, persist: false);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const CustomerRidesScreen(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(StatusBadge), findsWidgets);

@@ -11,11 +11,17 @@ class RideRepositoryState {
   final List<RideModel> rides;
   final RideModel? activeRide;
   final List<RideRatingModel> ratings;
+  final bool isLoading;
+  final String? errorMessage;
+  final bool isOffline;
 
   const RideRepositoryState({
     required this.rides,
     this.activeRide,
     this.ratings = const [],
+    this.isLoading = false,
+    this.errorMessage,
+    this.isOffline = false,
   });
 
   RideRepositoryState copyWith({
@@ -23,11 +29,18 @@ class RideRepositoryState {
     RideModel? activeRide,
     bool clearActiveRide = false,
     List<RideRatingModel>? ratings,
+    bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
+    bool? isOffline,
   }) {
     return RideRepositoryState(
       rides: rides ?? this.rides,
       activeRide: clearActiveRide ? null : (activeRide ?? this.activeRide),
       ratings: ratings ?? this.ratings,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      isOffline: isOffline ?? this.isOffline,
     );
   }
 }
@@ -384,6 +397,32 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
 
   void clearActiveRide() {
     state = state.copyWith(clearActiveRide: true);
+  }
+
+  void setLoading(bool loading) {
+    state = state.copyWith(
+      isLoading: loading,
+      clearError: loading,
+      isOffline: loading ? false : state.isOffline,
+    );
+  }
+
+  void setLoadError(String message, {bool isOffline = false}) {
+    state = state.copyWith(
+      isLoading: false,
+      errorMessage: message,
+      isOffline: isOffline,
+    );
+  }
+
+  void clearError() {
+    state = state.copyWith(clearError: true, isOffline: false);
+  }
+
+  /// Refreshes ride history & earnings cleanly using existing local state until backend integration.
+  Future<void> fetchRides() async {
+    state = state.copyWith(isLoading: true, clearError: true, isOffline: false);
+    state = state.copyWith(isLoading: false, clearError: true, isOffline: false);
   }
 
   void _updateRide(RideModel updated) {

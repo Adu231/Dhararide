@@ -1,8 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Eye, Lock, MapPin, Phone, Search, Users, X } from 'lucide-react';
+import { AlertTriangle, Eye, Lock, MapPin, MessageSquareText, Phone, Search, Users, X } from 'lucide-react';
+import { RideRatingPanel, StarRatingBadge } from '../components/reviews/RideRatingSection';
 import { adminService } from '../services/adminService';
 import { RideModel } from '../types/dharride';
 import { EmptyState, ErrorState, Pagination, StatusBadge, TableSkeleton } from '../components/ui/CommonUI';
+import {
+  filterRidesByRating,
+  getEffectiveModerationStatus,
+  hasSubmittedRating,
+  RatedFilter,
+  RatingScoreFilter,
+} from '../utils/rideRatings';
 
 const PAGE_SIZE = 8;
 
@@ -35,6 +43,8 @@ export const RidesPage: React.FC = () => {
   const [tab, setTab] = useState<'all' | 'ongoing' | 'completed' | 'cancelled'>('all');
   const [cancelRoleFilter, setCancelRoleFilter] = useState<'all' | 'customer' | 'driver'>('all');
   const [cancelReasonFilter, setCancelReasonFilter] = useState<string>('all');
+  const [ratedFilter, setRatedFilter] = useState<RatedFilter>('all');
+  const [scoreFilter, setScoreFilter] = useState<RatingScoreFilter>('all');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [toDateFilter, setToDateFilter] = useState('');
@@ -110,15 +120,24 @@ export const RidesPage: React.FC = () => {
             (!toDateFilter || (rawDate && rawDate <= toDateFilter))
           : !dateFilter || r.createdAt.startsWith(dateFilter);
 
+      const matchesRating =
+        filterRidesByRating([r], { ratedFilter, scoreFilter }).length > 0;
+
       return (
         matchesTab &&
         matchesCancelRole &&
         matchesCancelReason &&
         matchesSearch &&
-        matchesDate
+        matchesDate &&
+        matchesRating
       );
     });
-  }, [rides, tab, cancelRoleFilter, cancelReasonFilter, search, dateFilter, toDateFilter]);
+  }, [rides, tab, cancelRoleFilter, cancelReasonFilter, ratedFilter, scoreFilter, search, dateFilter, toDateFilter]);
+
+  const handleRideModerated = (updated: RideModel) => {
+    setRides((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    setSelectedRide((prev) => (prev && prev.id === updated.id ? updated : prev));
+  };
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -181,6 +200,38 @@ export const RidesPage: React.FC = () => {
           title={tab === 'cancelled' ? 'From date' : 'Filter by date'}
           className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
         />
+        <select
+          value={ratedFilter}
+          onChange={(e) => {
+            const next = e.target.value as RatedFilter;
+            setRatedFilter(next);
+            if (next === 'unrated') setScoreFilter('all');
+            setPage(1);
+          }}
+          aria-label="Filter by rating availability"
+          className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
+        >
+          <option value="all">All Ratings</option>
+          <option value="rated">Rated Only</option>
+          <option value="unrated">Unrated Only</option>
+        </select>
+        <select
+          value={scoreFilter}
+          disabled={ratedFilter === 'unrated'}
+          onChange={(e) => {
+            setScoreFilter(e.target.value as RatingScoreFilter);
+            setPage(1);
+          }}
+          aria-label="Filter by rating score"
+          className="px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white disabled:opacity-50"
+        >
+          <option value="all">All Scores</option>
+          <option value="5">5 Stars</option>
+          <option value="4">4 Stars</option>
+          <option value="3">3 Stars</option>
+          <option value="2">2 Stars</option>
+          <option value="1">1 Star</option>
+        </select>
         {tab === 'cancelled' && (
           <>
             <input
@@ -245,6 +296,7 @@ export const RidesPage: React.FC = () => {
                     <th className="py-3 px-4">Customer</th>
                     <th className="py-3 px-4">Driver</th>
                     <th className="py-3 px-4">Fare</th>
+                    <th className="py-3 px-4">Rating</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Details</th>
                   </tr>
@@ -278,6 +330,26 @@ export const RidesPage: React.FC = () => {
                         ₹{r.finalFare ?? r.suggestedFare}
                         <div className="text-[10px] font-normal text-gray-500 uppercase">
                           {r.paymentMethod === 'cash' ? 'Cash' : 'UPI'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col items-start gap-1">
+                          <StarRatingBadge rating={r.ratingGiven} compact />
+                          {hasSubmittedRating(r) &&
+                            getEffectiveModerationStatus(r) !== 'visible' && (
+                              <StatusBadge
+                                status={getEffectiveModerationStatus(r)!}
+                              />
+                            )}
+                          {r.ratingComment && r.ratingComment.trim().length > 0 && (
+                            <div
+                              className="inline-flex items-center gap-1 text-[10px] text-gray-600 max-w-[150px] truncate"
+                              title={r.ratingComment}
+                            >
+                              <MessageSquareText className="w-3 h-3 shrink-0 text-gray-400" />
+                              <span className="truncate">{r.ratingComment}</span>
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -390,6 +462,11 @@ export const RidesPage: React.FC = () => {
                 {selectedRide.acceptedAt && <div><strong>Accepted:</strong> {selectedRide.acceptedAt}</div>}
                 {selectedRide.completedAt && <div><strong>Completed:</strong> {selectedRide.completedAt}</div>}
               </div>
+
+              <RideRatingPanel
+                ride={selectedRide}
+                onModerated={handleRideModerated}
+              />
 
               {selectedRide.status === 'cancelled' && (
                 <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">

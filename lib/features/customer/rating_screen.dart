@@ -20,12 +20,12 @@ class RatingScreen extends ConsumerStatefulWidget {
 class _RatingScreenState extends ConsumerState<RatingScreen> {
   int _selectedRating = 0;
   final _commentController = TextEditingController();
-  final List<String> _feedbackTags = [
-    'Polite Driver',
-    'Safe Driving',
-    'Clean Rickshaw',
-    'Fair Price',
-    'Quick Pickup',
+  final List<({String key, String en, String mr})> _feedbackTags = const [
+    (key: 'Polite Driver', en: 'Polite Driver', mr: 'विनम्र चालक'),
+    (key: 'Safe Driving', en: 'Safe Driving', mr: 'सुरक्षित वाहन चालवणे'),
+    (key: 'Clean Rickshaw', en: 'Clean Rickshaw', mr: 'स्वच्छ रिक्षा'),
+    (key: 'Fair Price', en: 'Fair Price', mr: 'योग्य भाडे'),
+    (key: 'Quick Pickup', en: 'Quick Pickup', mr: 'त्वरित पिकअप'),
   ];
   final Set<String> _selectedTags = {'Polite Driver', 'Safe Driving'};
 
@@ -69,19 +69,26 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             Text(
               strings.rateYourExperience,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: context.textPrimaryAdaptive,
+              ),
             ),
             const SizedBox(height: 20),
-              // Stars
+            // Stars
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(5, (index) {
                 final starValue = index + 1;
+                final isSelected = starValue <= _selectedRating;
                 return IconButton(
                   icon: Icon(
-                    starValue <= _selectedRating ? Icons.star : Icons.star_border,
-                    size: 38,
-                    color: AppColors.primaryDark,
+                    isSelected ? Icons.star_rounded : Icons.star_outline_rounded,
+                    size: 40,
+                    color: isSelected
+                        ? BrandConfig.accentYellow
+                        : context.textMutedAdaptive,
                   ),
                   onPressed: () => setState(() => _selectedRating = starValue),
                 );
@@ -90,7 +97,15 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             const SizedBox(height: 6),
             Text(
               RideRatingModel.labelForStars(_selectedRating, isMr: strings.isMr),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13.5,
+                color: _selectedRating > 0
+                    ? (context.isDarkMode
+                        ? BrandConfig.accentYellow
+                        : BrandConfig.textPrimaryBlack)
+                    : context.textSecondaryAdaptive,
+              ),
             ),
             const SizedBox(height: 20),
             // Tags
@@ -99,17 +114,33 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: _feedbackTags.map((tag) {
-                final isSelected = _selectedTags.contains(tag);
+                final isSelected = _selectedTags.contains(tag.key);
                 return FilterChip(
-                  label: Text(tag, style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    strings.isMr ? tag.mr : tag.en,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: isSelected
+                          ? BrandConfig.textPrimaryBlack
+                          : context.textPrimaryAdaptive,
+                    ),
+                  ),
                   selected: isSelected,
-                  selectedColor: AppColors.primary,
+                  checkmarkColor: BrandConfig.textPrimaryBlack,
+                  selectedColor: BrandConfig.accentYellow,
+                  backgroundColor: context.surfaceAdaptive,
+                  side: BorderSide(
+                    color: isSelected
+                        ? BrandConfig.accentYellowDark
+                        : context.borderAdaptive,
+                  ),
                   onSelected: (val) {
                     setState(() {
                       if (val) {
-                        _selectedTags.add(tag);
+                        _selectedTags.add(tag.key);
                       } else {
-                        _selectedTags.remove(tag);
+                        _selectedTags.remove(tag.key);
                       }
                     });
                   },
@@ -120,6 +151,7 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             TextField(
               controller: _commentController,
               maxLines: 3,
+              style: TextStyle(color: context.textPrimaryAdaptive),
               decoration: InputDecoration(
                 hintText: strings.writeFeedback,
               ),
@@ -127,12 +159,19 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             const SizedBox(height: 32),
             PrimaryButton(
               text: strings.submit,
+              enabled: _selectedRating >= 1,
               onClick: _selectedRating >= 1 ? _submitRating : null,
             ),
             const SizedBox(height: 8),
             TextButton(
               onPressed: _skipRating,
-              child: Text(strings.isMr ? 'नंतर करू' : 'Maybe Later'),
+              child: Text(
+                strings.isMr ? 'नंतर करू' : 'Maybe Later',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: context.textSecondaryAdaptive,
+                ),
+              ),
             ),
           ],
         ),

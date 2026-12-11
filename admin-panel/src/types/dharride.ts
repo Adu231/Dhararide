@@ -19,9 +19,11 @@ export type RideStatus =
 
 export type PaymentMethod = 'cash' | 'onlineUpi';
 
-export type PaymentStatus = 'pending' | 'completed';
+export type PaymentStatus = 'pending' | 'markedPaid' | 'confirmed';
 
-export type ComplaintStatus = 'open' | 'inProgress' | 'resolved';
+export type ComplaintStatus = 'open' | 'inReview' | 'resolved' | 'closed';
+
+export type ReviewModerationStatus = 'visible' | 'flagged' | 'hidden';
 
 export type DocumentType =
   | 'aadhaarFront'
@@ -50,6 +52,7 @@ export interface DriverDocumentItem {
   uploadedAt: string;
   isMasked: boolean;
   secureStorageKey: string;
+  mimeType?: string;
   // Signed temporary preview URL returned only to authenticated Admins
   signedPreviewUrl?: string;
 }
@@ -60,6 +63,7 @@ export interface DriverDocuments {
   drivingLicenceFront?: DriverDocumentItem;
   drivingLicenceBack?: DriverDocumentItem;
   rcBook?: DriverDocumentItem;
+  /** Stored slot for DocumentType.driverProfilePhoto. */
   driverPhoto?: DriverDocumentItem;
   documentConsentGiven: boolean;
   consentTimestamp?: string;
@@ -73,15 +77,19 @@ export interface DriverModel {
   phone: string;
   autoNumber: string;
   upiId?: string;
+  upiQrUrl?: string;
   verificationStatus: DriverVerificationStatus;
   rejectionReason?: string;
+  isSuspended?: boolean;
   availability: DriverAvailability;
   rating: number;
   totalRides: number;
   totalEarnings: number;
+  profileImage?: string;
   currentLatitude?: number;
   currentLongitude?: number;
   lastLocationUpdate?: string;
+  h3Index?: string;
   createdAt: string;
   documents?: DriverDocuments;
 }
@@ -123,8 +131,15 @@ export interface RideModel {
   cancellationNote?: string;
   cancelledAt?: string;
   previousStatusBeforeCancel?: RideStatus;
+  ratingId?: string;
   ratingGiven?: number;
   ratingComment?: string;
+  ratingCreatedAt?: string;
+  ratingPromptDismissed?: boolean;
+  reviewModerationStatus?: ReviewModerationStatus;
+  reviewModerationNote?: string;
+  reviewModeratedAt?: string;
+  reviewModeratedBy?: string;
   createdAt: string;
   acceptedAt?: string;
   completedAt?: string;
@@ -221,7 +236,7 @@ export interface AppUpdateConfig {
   releaseNotes: string;
   enabled: boolean;
   updatedAt: string;
-  source: 'local_preview' | 'backend';
+  source: 'local_preview' | 'backend' | 'remote_api';
 }
 
 export type PushTargetAudience =

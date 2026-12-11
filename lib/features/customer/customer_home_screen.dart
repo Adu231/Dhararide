@@ -42,6 +42,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
 
   RouteEstimateResult? _roadRoute;
   bool _isLoadingRoute = false;
+  bool _hasMapTileError = false;
+  int _tileReloadNonce = 0;
 
   @override
   void initState() {
@@ -58,16 +60,33 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchRoadRoute() async {
+  Future<void> _fetchRoadRoute({bool clearTileError = false}) async {
     final pickupLatLng = LatLng(_pickup.latitude, _pickup.longitude);
     final destLatLng = LatLng(_destination.latitude, _destination.longitude);
-    setState(() => _isLoadingRoute = true);
-    final route = await _routingService.calculateRoadRoute(pickupLatLng, destLatLng);
-    if (mounted) {
-      setState(() {
-        _roadRoute = route;
-        _isLoadingRoute = false;
-      });
+    setState(() {
+      _isLoadingRoute = true;
+      if (clearTileError) {
+        _hasMapTileError = false;
+        _tileReloadNonce++;
+      }
+    });
+    try {
+      final route =
+          await _routingService.calculateRoadRoute(pickupLatLng, destLatLng);
+      if (mounted) {
+        setState(() {
+          _roadRoute = route;
+          _isLoadingRoute = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _roadRoute =
+              _routingService.calculateEstimate(pickupLatLng, destLatLng);
+          _isLoadingRoute = false;
+        });
+      }
     }
   }
 
@@ -88,9 +107,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     if (_isSubmitting) return;
 
     final user = ref.read(currentUserProvider);
-    final customerId = user?.id ?? DemoData.demoCustomer.id;
-    final activeRide =
-        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    final activeRide = user == null
+        ? null
+        : ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(user.id);
     if (activeRide != null &&
         activeRide.status != RideStatus.rideCompleted &&
         activeRide.status != RideStatus.cancelled) {
@@ -131,7 +150,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
 
   Future<void> _showActiveRideBlockedDialog(RideModel activeRide) async {
     final isMr = ref.read(stringsProvider).isMr;
-    final customerId = ref.read(currentUserProvider)?.id ?? DemoData.demoCustomer.id;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -176,7 +194,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
 
   Widget _buildActiveRideBlockedCard(RideModel activeRide, bool isMr) {
     final isDark = context.isDarkMode;
-    final customerId = ref.read(currentUserProvider)?.id ?? DemoData.demoCustomer.id;
     final cardBg = isDark ? AppColors.darkSurfaceElevated : const Color(0xFFFFF8E1);
     final borderColor = isDark
         ? BrandConfig.accentYellow.withValues(alpha: 0.65)
@@ -496,9 +513,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final locationState = ref.watch(locationProvider);
     final fareService = ref.watch(fareCalculationServiceProvider);
     ref.watch(rideRepositoryProvider);
-    final customerId = user?.id ?? DemoData.demoCustomer.id;
-    final activeRide =
-        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    final activeRide = user == null
+        ? null
+        : ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(user.id);
     final hasActiveRide = activeRide != null &&
         activeRide.status != RideStatus.rideCompleted &&
         activeRide.status != RideStatus.cancelled;
@@ -538,6 +555,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
               routePolyline: effectiveRoute.polylinePoints,
               isFullScreen: true,
               showControls: false,
+              tileReloadNonce: _tileReloadNonce,
+              onTileLoadError: () {
+                if (!_hasMapTileError && mounted) {
+                  setState(() => _hasMapTileError = true);
+                }
+              },
               externalController: _mapController,
               attributionBottomOffset: 12,
               onDriverSelected: _showDriverDetails,
@@ -1039,98 +1062,177 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: context.borderAdaptive),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  strings.suggestedFare,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: context.textMutedAdaptive,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 6,
-                                  runSpacing: 4,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '₹${roundedFare.toStringAsFixed(0)}',
+                                      strings.suggestedFare,
                                       style: TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w900,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: context.textMutedAdaptive,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Wrap(
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        Text(
+                                          '₹${roundedFare.toStringAsFixed(0)}',
+                                          style: TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w900,
+                                            color: context.textPrimaryAdaptive,
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: context.elevatedAdaptive,
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(
+                                              color: (!_isLoadingRoute && !effectiveRoute.isRealRoadRoute)
+                                                  ? AppColors.warning.withValues(alpha: 0.55)
+                                                  : context.borderAdaptive,
+                                            ),
+                                          ),
+                                          child: _isLoadingRoute
+                                              ? SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: context.textPrimaryAdaptive,
+                                                  ),
+                                                )
+                                              : Text(
+                                                  effectiveRoute.isRealRoadRoute
+                                                      ? '${effectiveRoute.distanceKm} km (Road) • ~${effectiveRoute.estimatedDurationMinutes}m'
+                                                      : '${isMr ? 'अंदाजे' : 'Est.'} ${effectiveRoute.distanceKm} km • ~${effectiveRoute.estimatedDurationMinutes}m',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: effectiveRoute.isRealRoadRoute
+                                                        ? context.textSecondaryAdaptive
+                                                        : (context.isDarkMode
+                                                            ? BrandConfig.accentYellow
+                                                            : const Color(0xFFB45309)),
+                                                  ),
+                                                ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppColors.success.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.check_circle, size: 14, color: AppColors.success),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          isMr ? '०% कमिशन' : '0% Commission',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.success,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      strings.directToDriver,
+                                      style: const TextStyle(
+                                        fontSize: 9,
+                                        color: AppColors.success,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if ((!_isLoadingRoute && !effectiveRoute.isRealRoadRoute) || _hasMapTileError) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppColors.warning.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppColors.warning.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.wifi_off_rounded,
+                                    size: 15,
+                                    color: context.isDarkMode
+                                        ? BrandConfig.accentYellow
+                                        : const Color(0xFFB45309),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      !effectiveRoute.isRealRoadRoute
+                                          ? (isMr
+                                              ? 'मार्ग सेवा ऑफलाइन — अंदाजे अंतर दाखवले आहे'
+                                              : 'Route service offline — showing estimated distance')
+                                          : (isMr
+                                              ? 'नकाशा टाइल्स लोड होऊ शकल्या नाहीत'
+                                              : 'Map tiles failed to load'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
                                         color: context.textPrimaryAdaptive,
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: context.elevatedAdaptive,
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: context.borderAdaptive),
-                                      ),
-                                      child: _isLoadingRoute
-                                          ? const SizedBox(
-                                              width: 12,
-                                              height: 12,
-                                              child: CircularProgressIndicator(strokeWidth: 2, color: BrandConfig.textPrimaryBlack),
-                                            )
-                                          : Text(
-                                              '${effectiveRoute.distanceKm} km${effectiveRoute.isRealRoadRoute ? ' (Road)' : ''} • ~${effectiveRoute.estimatedDurationMinutes}m',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppColors.textSecondary,
-                                              ),
-                                            ),
+                                  ),
+                                  TextButton(
+                                    onPressed: _isLoadingRoute
+                                        ? null
+                                        : () => _fetchRoadRoute(clearTileError: true),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.check_circle, size: 14, color: AppColors.success),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      isMr ? '०% कमिशन' : '0% Commission',
-                                      style: const TextStyle(
+                                    child: Text(
+                                      isMr ? 'पुन्हा प्रयत्न करा' : 'Retry',
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
-                                        color: AppColors.success,
+                                        color: context.isDarkMode
+                                            ? BrandConfig.accentYellow
+                                            : const Color(0xFFB45309),
                                       ),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  strings.directToDriver,
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    color: AppColors.success,
-                                    fontWeight: FontWeight.w600,
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -1424,6 +1526,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
   String _filterCategory = 'All';
   List<SearchPlaceResult> _remoteSearchResults = [];
   bool _isSearching = false;
+  bool _isOfflineFallback = false;
   bool _isAcquiringGps = false;
 
   @override
@@ -1433,37 +1536,69 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
     super.dispose();
   }
 
+  Future<void> _performSearch(String query, {bool forceRefresh = false}) async {
+    if (query.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _remoteSearchResults = [];
+        _isSearching = false;
+        _isOfflineFallback = false;
+      });
+      return;
+    }
+
+    try {
+      final outcome = await ref
+          .read(placeSearchServiceProvider)
+          .searchPlacesWithStatus(query, forceRefresh: forceRefresh);
+      if (!mounted || _searchQuery != query) return;
+      setState(() {
+        _remoteSearchResults = outcome.results;
+        _isSearching = false;
+        _isOfflineFallback = outcome.isOfflineFallback;
+      });
+    } catch (_) {
+      if (!mounted || _searchQuery != query) return;
+      setState(() {
+        _remoteSearchResults = [];
+        _isSearching = false;
+        _isOfflineFallback = true;
+      });
+    }
+  }
+
+  Future<void> _retryOnlineSearch() async {
+    final query = _searchQuery.trim();
+    if (query.isEmpty) return;
+    _debounceTimer?.cancel();
+    setState(() {
+      _isSearching = true;
+    });
+    await _performSearch(query, forceRefresh: true);
+  }
+
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
     final trimmed = query.trim();
     setState(() {
       _searchQuery = trimmed;
+      if (trimmed.isEmpty) {
+        _isOfflineFallback = false;
+      }
     });
 
     if (trimmed.isEmpty) {
       setState(() {
         _remoteSearchResults = [];
         _isSearching = false;
+        _isOfflineFallback = false;
       });
       return;
     }
 
     setState(() => _isSearching = true);
-    _debounceTimer = Timer(const Duration(milliseconds: 350), () async {
-      try {
-        final results = await ref.read(placeSearchServiceProvider).searchPlaces(trimmed);
-        if (!mounted) return;
-        setState(() {
-          _remoteSearchResults = results;
-          _isSearching = false;
-        });
-      } catch (_) {
-        if (!mounted) return;
-        setState(() {
-          _remoteSearchResults = [];
-          _isSearching = false;
-        });
-      }
+    _debounceTimer = Timer(const Duration(milliseconds: 350), () {
+      _performSearch(trimmed);
     });
   }
 
@@ -1630,7 +1765,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
     }).toList();
 
     return Material(
-      color: Colors.white,
+      color: context.surfaceAdaptive,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.82,
@@ -1643,7 +1778,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: context.borderAdaptive,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -1657,20 +1792,24 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
                 children: [
                   Icon(
                     widget.isPickup ? Icons.my_location : Icons.location_on,
-                    color: widget.isPickup ? AppColors.success : AppColors.error,
+                    color: widget.isPickup ? context.successAdaptive : AppColors.error,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       widget.isPickup ? strings.pickupLocation : strings.destinationLocation,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: context.textPrimaryAdaptive,
+                      ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20),
+                    icon: Icon(Icons.close, size: 20, color: context.textPrimaryAdaptive),
                     onPressed: () => Navigator.pop(context),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
@@ -1686,12 +1825,14 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
               child: TextField(
                 controller: _searchController,
                 autofocus: !widget.isPickup,
+                style: TextStyle(color: context.textPrimaryAdaptive, fontSize: 14),
                 decoration: InputDecoration(
                   hintText: isMr ? 'कोणतेही ठिकाण शोधा (धाराशिव)...' : 'Search any place in Dharashiv...',
-                  prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
+                  hintStyle: TextStyle(color: context.textMutedAdaptive),
+                  prefixIcon: Icon(Icons.search, color: context.textMutedAdaptive),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
+                          icon: Icon(Icons.clear, size: 18, color: context.textMutedAdaptive),
                           onPressed: () {
                             _searchController.clear();
                             _onSearchChanged('');
@@ -1700,14 +1841,14 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
                       : null,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   filled: true,
-                  fillColor: AppColors.surface,
+                  fillColor: context.elevatedAdaptive,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
+                    borderSide: BorderSide(color: context.borderAdaptive),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
+                    borderSide: BorderSide(color: context.borderAdaptive),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -1774,7 +1915,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
                                     : (locState.hasRealGps
                                         ? (locState.readableAddress ?? (isMr ? 'सध्याचे स्थान सक्रिय' : 'Current GPS active'))
                                         : (isMr ? 'रिअल-टाइम GPS स्थान मिळवण्यासाठी टॅप करा' : 'Tap to acquire real GPS location')),
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 11, color: context.textSecondaryAdaptive),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -1815,7 +1956,59 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
               const SizedBox(height: 10),
             ],
 
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: context.borderAdaptive),
+
+            // Honest Offline Fallback Banner (shown only when Photon/Nominatim fails)
+            if (_searchQuery.isNotEmpty && _isOfflineFallback && !_isSearching)
+              Container(
+                margin: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: context.amberSurfaceAdaptive,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: context.isDarkMode
+                        ? BrandConfig.accentYellow.withValues(alpha: 0.45)
+                        : BrandConfig.accentYellowDark.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.wifi_off_rounded, size: 16, color: AppColors.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isMr
+                            ? 'ऑनलाइन शोध उपलब्ध नाही — ऑफलाइन स्थानिक ठिकाणे दाखवत आहे.'
+                            : 'Online search unavailable — showing local Dharashiv landmarks.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimaryAdaptive,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _retryOnlineSearch,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        isMr ? 'पुन्हा प्रयत्न करा' : 'Retry',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: context.isDarkMode
+                              ? BrandConfig.accentYellow
+                              : BrandConfig.textPrimaryBlack,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
             // Results List
             Expanded(
@@ -1844,7 +2037,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
               const SizedBox(height: 12),
               Text(
                 strings.searchingPlaces,
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: context.textSecondaryAdaptive),
               ),
             ],
           ),
@@ -1855,7 +2048,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
         return ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           itemCount: _remoteSearchResults.length,
-          separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
+          separatorBuilder: (context, index) => Divider(height: 1, color: context.borderAdaptive),
           itemBuilder: (context, index) {
             final result = _remoteSearchResults[index];
             return ListTile(
@@ -1867,27 +2060,35 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
                   color: AppColors.primary.withOpacity(0.12),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.location_on, color: AppColors.primaryDark, size: 20),
+                child: Icon(Icons.location_on, color: context.amberAccentAdaptive, size: 20),
               ),
               title: Text(
                 result.getName(isMr),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: context.textPrimaryAdaptive,
+                ),
               ),
               subtitle: Text(
                 result.displayAddress,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
               trailing: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: context.elevatedAdaptive,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   result.category,
-                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: context.textSecondaryAdaptive,
+                  ),
                 ),
               ),
               onTap: () {
@@ -1904,7 +2105,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
         return ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           itemCount: filteredLandmarks.length,
-          separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
+          separatorBuilder: (context, index) => Divider(height: 1, color: context.borderAdaptive),
           itemBuilder: (context, index) {
             final place = filteredLandmarks[index];
             final categoryColor = _getCategoryColor(place.category);
@@ -1921,11 +2122,15 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
               ),
               title: Text(
                 place.getName(isMr),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: context.textPrimaryAdaptive,
+                ),
               ),
               subtitle: Text(
                 place.address,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1939,24 +2144,31 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
       }
 
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.search_off, size: 40, color: AppColors.textMuted),
-            const SizedBox(height: 10),
-            Text(
-              isMr ? 'कोणतेही ठिकाण सापडले नाही' : 'No places found',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              isMr
-                  ? 'कृपया वेगळा पत्ता किंवा धाराशिवमधील लँडमार्क टाइप करा.'
-                  : 'Try typing a different street or landmark in Dharashiv.',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-              textAlign: TextAlign.center,
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.search_off, size: 40, color: context.textMutedAdaptive),
+              const SizedBox(height: 10),
+              Text(
+                isMr ? 'कोणतेही ठिकाण सापडले नाही' : 'No places found',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: context.textPrimaryAdaptive,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                isMr
+                    ? 'कृपया वेगळा पत्ता किंवा धाराशिवमधील लँडमार्क टाइप करा.'
+                    : 'Try typing a different street or landmark in Dharashiv.',
+                style: TextStyle(fontSize: 12, color: context.textMutedAdaptive),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -1966,7 +2178,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
       return Center(
         child: Text(
           isMr ? 'कोणतेही ठिकाण उपलब्ध नाही' : 'No places available',
-          style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
+          style: TextStyle(fontSize: 14, color: context.textMutedAdaptive),
         ),
       );
     }
@@ -1974,7 +2186,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
     return ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       itemCount: filteredLandmarks.length,
-      separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
+      separatorBuilder: (context, index) => Divider(height: 1, color: context.borderAdaptive),
       itemBuilder: (context, index) {
         final place = filteredLandmarks[index];
         final isCurrent = place.id == widget.currentSelection.id;
@@ -1996,26 +2208,30 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
             style: TextStyle(
               fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
               fontSize: 14,
-              color: isCurrent ? AppColors.primaryDark : AppColors.textPrimary,
+              color: isCurrent ? context.amberAccentAdaptive : context.textPrimaryAdaptive,
             ),
           ),
           subtitle: Text(
             place.address,
-            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+            style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           trailing: isCurrent
-              ? const Icon(Icons.check_circle, color: AppColors.primaryDark, size: 20)
+              ? Icon(Icons.check_circle, color: context.amberAccentAdaptive, size: 20)
               : Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: context.elevatedAdaptive,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     place.getCategoryName(isMr),
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: context.textSecondaryAdaptive,
+                    ),
                   ),
                 ),
           onTap: () {
@@ -2035,10 +2251,10 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: isSelected ? BrandConfig.accentYellow : AppColors.surface,
+          color: isSelected ? BrandConfig.accentYellow : context.elevatedAdaptive,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? BrandConfig.accentYellowDark : AppColors.border,
+            color: isSelected ? BrandConfig.accentYellowDark : context.borderAdaptive,
           ),
         ),
         child: Text(
@@ -2046,7 +2262,7 @@ class _PlaceSearchSheetState extends ConsumerState<_PlaceSearchSheet> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? BrandConfig.textPrimaryBlack : AppColors.textSecondary,
+            color: isSelected ? BrandConfig.textPrimaryBlack : context.textSecondaryAdaptive,
           ),
         ),
       ),

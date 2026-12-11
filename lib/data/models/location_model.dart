@@ -10,6 +10,22 @@ class LocationPointModel {
     this.latitude = 18.1861,
     this.longitude = 76.0419,
   });
+
+  Map<String, dynamic> toJson() => {
+        'placeName': placeName,
+        'address': address,
+        'latitude': latitude,
+        'longitude': longitude,
+      };
+
+  factory LocationPointModel.fromJson(Map<String, dynamic> json) {
+    return LocationPointModel(
+      placeName: (json['placeName'] as String?) ?? '',
+      address: (json['address'] as String?) ?? '',
+      latitude: (json['latitude'] as num?)?.toDouble() ?? 18.1861,
+      longitude: (json['longitude'] as num?)?.toDouble() ?? 76.0419,
+    );
+  }
 }
 
 class PopularPlaceModel {

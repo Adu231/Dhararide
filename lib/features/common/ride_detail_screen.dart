@@ -88,19 +88,22 @@ class RideDetailScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isDriver
-                            ? (isMr
-                                ? 'चालक कमाई (१००% थेट)'
-                                : 'Driver Earnings (100% Direct)')
-                            : (isMr
-                                ? 'एकूण ठरलेले भाडे'
-                                : 'Total Agreed Fare'),
-                        style: TextStyle(
-                          color: context.textSecondaryAdaptive,
-                          fontSize: 13,
+                      Expanded(
+                        child: Text(
+                          isDriver
+                              ? (isMr
+                                  ? 'चालक कमाई (१००% थेट)'
+                                  : 'Driver Earnings (100% Direct)')
+                              : (isMr
+                                  ? 'एकूण ठरलेले भाडे'
+                                  : 'Total Agreed Fare'),
+                          style: TextStyle(
+                            color: context.textSecondaryAdaptive,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '₹$fare',
                         style: TextStyle(
@@ -115,19 +118,25 @@ class RideDetailScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isMr ? 'प्लॅटफॉर्म कमिशन' : 'Platform Fee',
-                        style: TextStyle(
-                          color: context.textSecondaryAdaptive,
-                          fontSize: 12.5,
+                      Flexible(
+                        child: Text(
+                          isMr ? 'प्लॅटफॉर्म कमिशन' : 'Platform Fee',
+                          style: TextStyle(
+                            color: context.textSecondaryAdaptive,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
-                      const Text(
-                        '₹0.00 (0% Commission)',
-                        style: TextStyle(
-                          color: AppColors.success,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12.5,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '₹0.00 (0% Commission)',
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: context.successAdaptive,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
                     ],
@@ -136,13 +145,16 @@ class RideDetailScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isMr ? 'पेमेंट पद्धत' : 'Payment Method',
-                        style: TextStyle(
-                          color: context.textSecondaryAdaptive,
-                          fontSize: 12.5,
+                      Expanded(
+                        child: Text(
+                          isMr ? 'पेमेंट पद्धत' : 'Payment Method',
+                          style: TextStyle(
+                            color: context.textSecondaryAdaptive,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         currentRide.paymentMethod == PaymentMethod.cash
                             ? 'Cash'
@@ -248,7 +260,7 @@ class RideDetailScreen extends ConsumerWidget {
                           ),
                         ),
                         subtitle: Text(
-                          'Auto: ${currentRide.autoNumber ?? 'MH-25-AZ-4589'} • Phone: ${currentRide.driverPhone ?? '+91 94220 54321'}',
+                          'Auto: ${currentRide.autoNumber ?? (isMr ? 'उपलब्ध नाही' : 'N/A')} • Phone: ${currentRide.driverPhone ?? (isMr ? 'उपलब्ध नाही' : 'N/A')}',
                           style: TextStyle(color: context.textSecondaryAdaptive),
                         ),
                       ),
@@ -317,9 +329,7 @@ class RideDetailScreen extends ConsumerWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isDark
-              ? AppColors.darkSurfaceElevated
-              : const Color(0xFFFFF8E1),
+          color: context.amberSurfaceAdaptive,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isDark
@@ -333,9 +343,9 @@ class RideDetailScreen extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.star_rounded,
-                  color: BrandConfig.accentYellowDark,
+                  color: context.amberAccentAdaptive,
                   size: 22,
                 ),
                 const SizedBox(width: 8),
@@ -392,15 +402,15 @@ class RideDetailScreen extends ConsumerWidget {
                       ride: ride,
                       initialStars: starValue,
                     ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 4,
                       ),
                       child: Icon(
                         Icons.star_outline_rounded,
                         size: 32,
-                        color: BrandConfig.accentYellowDark,
+                        color: context.amberAccentAdaptive,
                       ),
                     ),
                   );

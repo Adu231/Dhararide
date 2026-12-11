@@ -51,26 +51,23 @@ class UserModel {
         'id': id,
         'name': name,
         'phone': phone,
-        'email': email,
+        if (email != null) 'email': email,
         'role': role.name,
         'language': language.code,
-        'profileImage': profileImage,
+        if (profileImage != null) 'profileImage': profileImage,
         'isSuspended': isSuspended,
-        'createdAt': createdAt,
+        'createdAt': normalizeIsoUtcTimestamp(createdAt, fallbackToNow: true),
       };
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        phone: json['phone'] as String,
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        phone: (json['phone'] as String?) ?? '',
         email: json['email'] as String?,
-        role: UserRole.values.firstWhere(
-          (r) => r.name == json['role'],
-          orElse: () => UserRole.customer,
-        ),
+        role: UserRole.fromJson(json['role'] as String?),
         language: AppLanguage.fromCode(json['language'] as String? ?? 'en'),
         profileImage: json['profileImage'] as String?,
         isSuspended: json['isSuspended'] as bool? ?? false,
-        createdAt: json['createdAt'] as String? ?? '2026-09-25',
+        createdAt: normalizeIsoUtcTimestamp(json['createdAt'] as String?),
       );
 }

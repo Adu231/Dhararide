@@ -5,7 +5,6 @@ import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/responsive_container.dart';
-import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/ride_model.dart';
 import '../../data/repositories/ride_repository.dart';
@@ -44,10 +43,10 @@ class CustomerShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(stringsProvider);
     final user = ref.watch(currentUserProvider);
-    final customerId = user?.id ?? DemoData.demoCustomer.id;
     ref.watch(rideRepositoryProvider);
-    final activeRide =
-        ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(customerId);
+    final activeRide = user == null
+        ? null
+        : ref.read(rideRepositoryProvider.notifier).getActiveRideForCustomer(user.id);
     final location = GoRouterState.of(context).uri.toString();
     final isRidesTab = location.startsWith('/customer/rides');
     final showActiveBanner = !isRidesTab &&

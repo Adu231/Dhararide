@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_state_widgets.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/models/enums.dart';
@@ -16,9 +17,34 @@ class PaymentScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(stringsProvider);
-    final activeRide = ref.watch(rideRepositoryProvider).activeRide;
-    final upiId = activeRide?.driverUpiId ?? 'ramesh.shinde@ybl';
-    final fare = activeRide?.finalFare ?? 20.0;
+    final isMr = strings.isMr;
+    final user = ref.watch(currentUserProvider);
+    final rawActiveRide = ref.watch(rideRepositoryProvider).activeRide;
+    final activeRide = (rawActiveRide != null &&
+            (user == null || rawActiveRide.customerId == user.id))
+        ? rawActiveRide
+        : null;
+
+    if (activeRide == null) {
+      return ResponsiveContainer(
+        appBar: AppBar(
+          title: Text(strings.paymentMethod),
+        ),
+        child: AppEmptyState(
+          icon: Icons.payments_outlined,
+          title: isMr ? 'कोणतेही सक्रिय पेमेंट नाही' : 'No Active Ride Payment',
+          subtitle: isMr
+              ? 'पेमेंट तपशील पाहण्यासाठी कृपया सक्रिय सवारी सुरू करा.'
+              : 'Start or select an active ride before completing payment.',
+          actionLabel: isMr ? 'मुख्य पानावर जा' : 'Return Home',
+          onAction: () => context.go('/customer/home'),
+        ),
+      );
+    }
+
+    final upiId = activeRide.driverUpiId?.trim();
+    final hasUpiId = upiId != null && upiId.isNotEmpty;
+    final fare = activeRide.finalFare ?? activeRide.suggestedFare;
 
     return ResponsiveContainer(
       appBar: AppBar(
@@ -57,7 +83,7 @@ class PaymentScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 children: [
@@ -79,37 +105,63 @@ class PaymentScreen extends ConsumerWidget {
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 8),
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: upiId));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('UPI ID copied to clipboard!')),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            upiId,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: BrandConfig.textPrimaryBlack,
+                  if (hasUpiId)
+                    InkWell(
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: upiId));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              strings.isMr
+                                  ? 'UPI ID कॉपी केला!'
+                                  : 'UPI ID copied to clipboard!',
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.copy, size: 14, color: BrandConfig.textPrimaryBlack),
-                        ],
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryLight,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              upiId,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: BrandConfig.textPrimaryBlack,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(Icons.copy, size: 14, color: BrandConfig.textPrimaryBlack),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        isMr
+                            ? 'चालकाचा UPI ID उपलब्ध नाही. रोख पेमेंट वापरा.'
+                            : 'Driver UPI ID unavailable. Pay cash directly.',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

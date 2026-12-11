@@ -122,7 +122,7 @@ class _RateRideDialogState extends State<_RateRideDialog> {
 
     final driverName =
         widget.ride.driverName ?? (isMr ? 'ऑटो चालक' : 'Auto Driver');
-    final autoNumber = widget.ride.autoNumber ?? 'MH-25-AZ-4589';
+    final autoNumber = widget.ride.autoNumber ?? '';
     final feedbackLabel =
         RideRatingModel.labelForStars(_selectedStars, isMr: isMr);
 

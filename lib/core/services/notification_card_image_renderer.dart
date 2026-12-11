@@ -234,8 +234,8 @@ class NotificationCardImageRenderer {
 
     final fare = notification.fare != null ? '₹ ${notification.fare!.toInt()}' : '₹ 120';
     final dist = notification.distance ?? (type == NotificationType.rideCompleted ? '14 km' : '2.3 km');
-    final driverName = notification.driverName ?? 'Ramesh Shinde';
-    final autoNumber = notification.autoNumber ?? 'MH-25-AZ-4589';
+    final driverName = notification.driverName ?? (isMr ? 'चालक' : 'Driver');
+    final autoNumber = notification.autoNumber ?? '';
 
     switch (type) {
       case NotificationType.rideCompleted:
@@ -545,7 +545,7 @@ class NotificationCardImageRenderer {
       case NotificationType.newRideRequest:
         return isMr ? 'जवळपास नवीन राइड उपलब्ध आहे.' : 'A new ride request is nearby.';
       case NotificationType.rideAccepted:
-        return isMr ? '${notif.driverName ?? "रमेश शिंदे"} यांनी राइड स्वीकारली.' : '${notif.driverName ?? "Ramesh Shinde"} accepted your ride.';
+        return isMr ? '${notif.driverName ?? "चालक"} यांनी राइड स्वीकारली.' : '${notif.driverName ?? "Driver"} accepted your ride.';
       case NotificationType.driverArriving:
         return isMr ? 'चालक पिकअप स्थानाकडे येत आहेत.' : 'Driver is on the way to pickup.';
       case NotificationType.driverArrived:

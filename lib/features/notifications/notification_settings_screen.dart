@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/brand/brand_config.dart';
@@ -36,9 +37,14 @@ class NotificationSettingsScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: BrandConfig.accentYellow.withOpacity(0.12),
+                color: context.isDarkMode
+                    ? const Color(0xFF26200D)
+                    : BrandConfig.accentYellow.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: BrandConfig.accentYellowDark.withOpacity(0.4)),
+                border: Border.all(
+                  color: BrandConfig.accentYellowDark
+                      .withOpacity(context.isDarkMode ? 0.55 : 0.4),
+                ),
               ),
               child: Row(
                 children: [
@@ -61,10 +67,10 @@ class NotificationSettingsScreen extends ConsumerWidget {
                       children: [
                         Text(
                           isMr ? 'धाराशिव सूचना केंद्र' : 'Dharashiv Notification Hub',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
-                            color: BrandConfig.textPrimaryBlack,
+                            color: context.textPrimaryAdaptive,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -72,9 +78,9 @@ class NotificationSettingsScreen extends ConsumerWidget {
                           isMr
                               ? 'महत्त्वाच्या राइड अपडेट्स आणि बुकिंग सूचना तुमच्या पसंतीनुसार नियंत्रित करा.'
                               : 'Customize alerts for ride progress, arrival, and local auto bookings.',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            color: context.textSecondaryAdaptive,
                             height: 1.3,
                           ),
                         ),
@@ -161,11 +167,11 @@ class NotificationSettingsScreen extends ConsumerWidget {
               ],
             ),
 
-            const SizedBox(height: 28),
-
-            // Testing / Simulation Controls Card
-            Container(
-              padding: const EdgeInsets.all(16),
+            // Testing / Simulation Controls Card (strictly gated behind kDebugMode)
+            if (kDebugMode) ...[
+              const SizedBox(height: 28),
+              Container(
+                padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
@@ -260,7 +266,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
                             child: OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: context.textPrimaryAdaptive,
-                                side: const BorderSide(color: BrandConfig.cardBorder),
+                                side: BorderSide(color: context.borderAdaptive),
                                 padding: const EdgeInsets.symmetric(vertical: 11),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
@@ -330,8 +336,8 @@ class NotificationSettingsScreen extends ConsumerWidget {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.textSecondary,
-                            side: const BorderSide(color: AppColors.border),
+                            foregroundColor: context.textSecondaryAdaptive,
+                            side: BorderSide(color: context.borderAdaptive),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
@@ -359,6 +365,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            ],
             const SizedBox(height: 24),
           ],
         ),

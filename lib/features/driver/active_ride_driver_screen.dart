@@ -101,9 +101,9 @@ class ActiveRideDriverScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
                 boxShadow: [
                   BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6, offset: const Offset(0, 2)),
                 ],
@@ -113,11 +113,17 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.sync, size: 16, color: AppColors.primaryDark),
+                      const Icon(Icons.sync, size: 16, color: BrandConfig.accentYellowDark),
                       const SizedBox(width: 6),
                       Text(
-                        'Live Status: ${activeRide.status.label}',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                        strings.isMr
+                            ? 'सद्यस्थिती: ${activeRide.status.label}'
+                            : 'Live Status: ${activeRide.status.label}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: context.textPrimaryAdaptive,
+                        ),
                       ),
                     ],
                   ),
@@ -125,15 +131,15 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildStepItem(0, 'Assigned', activeRide.status),
-                      _buildStepLine(0, activeRide.status),
-                      _buildStepItem(1, 'Arriving', activeRide.status),
-                      _buildStepLine(1, activeRide.status),
-                      _buildStepItem(2, 'Arrived', activeRide.status),
-                      _buildStepLine(2, activeRide.status),
-                      _buildStepItem(3, 'Started', activeRide.status),
-                      _buildStepLine(3, activeRide.status),
-                      _buildStepItem(4, 'Complete', activeRide.status),
+                      _buildStepItem(context, 0, strings.isMr ? 'नियुक्त' : 'Assigned', activeRide.status),
+                      _buildStepLine(context, 0, activeRide.status),
+                      _buildStepItem(context, 1, strings.isMr ? 'येत आहे' : 'Arriving', activeRide.status),
+                      _buildStepLine(context, 1, activeRide.status),
+                      _buildStepItem(context, 2, strings.isMr ? 'पोहोचला' : 'Arrived', activeRide.status),
+                      _buildStepLine(context, 2, activeRide.status),
+                      _buildStepItem(context, 3, strings.isMr ? 'सुरू' : 'Started', activeRide.status),
+                      _buildStepLine(context, 3, activeRide.status),
+                      _buildStepItem(context, 4, strings.isMr ? 'पूर्ण' : 'Complete', activeRide.status),
                     ],
                   ),
                 ],
@@ -144,9 +150,9 @@ class ActiveRideDriverScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surfaceAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 children: [
@@ -154,16 +160,26 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                     children: [
                       const CircleAvatar(
                         radius: 24,
-                        backgroundColor: AppColors.primary,
-                        child: Icon(Icons.person, color: AppColors.textPrimary),
+                        backgroundColor: BrandConfig.accentYellow,
+                        child: Icon(Icons.person, color: BrandConfig.textPrimaryBlack),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(activeRide.customerName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                            Text(activeRide.customerPhone, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                            Text(
+                              activeRide.customerName,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: context.textPrimaryAdaptive,
+                              ),
+                            ),
+                            Text(
+                              activeRide.customerPhone,
+                              style: TextStyle(color: context.textSecondaryAdaptive, fontSize: 13),
+                            ),
                           ],
                         ),
                       ),
@@ -198,26 +214,47 @@ class ActiveRideDriverScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: context.elevatedAdaptive,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.borderAdaptive),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Pickup Location:', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  Text(activeRide.pickup.placeName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(
+                    strings.isMr ? 'पिकअप ठिकाण:' : 'Pickup Location:',
+                    style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
+                  ),
+                  Text(
+                    activeRide.pickup.placeName,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive),
+                  ),
                   const SizedBox(height: 12),
-                  Text('Destination Drop:', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  Text(activeRide.destination.placeName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(
+                    strings.isMr ? 'गंतव्य ठिकाण:' : 'Destination Drop:',
+                    style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
+                  ),
+                  Text(
+                    activeRide.destination.placeName,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive),
+                  ),
                   const SizedBox(height: 12),
-                  const Text('Sample Trip Distance:', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  const Text('2.4 km', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const Divider(height: 24),
+                  Text(
+                    strings.isMr ? 'अंदाजित अंतर:' : 'Sample Trip Distance:',
+                    style: TextStyle(fontSize: 11, color: context.textMutedAdaptive),
+                  ),
+                  Text(
+                    '2.4 km',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryAdaptive),
+                  ),
+                  Divider(height: 24, color: context.borderAdaptive),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Fare to Collect:', style: TextStyle(fontWeight: FontWeight.w600)),
+                      Text(
+                        strings.isMr ? 'घ्यायचे भाडे:' : 'Fare to Collect:',
+                        style: TextStyle(fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
+                      ),
                       Text(
                         '₹${activeRide.suggestedFare.toStringAsFixed(0)} (${activeRide.paymentMethod.label})',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.success),
@@ -232,37 +269,49 @@ class ActiveRideDriverScreen extends ConsumerWidget {
             // Driver Status Control Buttons (Step-by-Step)
             if (activeRide.status == RideStatus.driverAccepted) ...[
               PrimaryButton(
-                text: 'Heading to Pickup',
+                text: strings.isMr ? 'पिकअपकडे निघालो' : 'Heading to Pickup',
                 icon: Icons.directions_car,
                 onClick: () {
                   ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArriving);
                   _sendRideNotification(ref, NotificationType.driverArriving, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Status updated: Driver Arriving')),
+                    SnackBar(
+                      content: Text(
+                        strings.isMr ? 'स्थिती अद्यतनित: पिकअपकडे येत आहे' : 'Status updated: Driver Arriving',
+                      ),
+                    ),
                   );
                 },
               ),
               const SizedBox(height: 10),
               SecondaryButton(
-                text: 'Arrived at Pickup',
+                text: strings.isMr ? 'पिकअपवर पोहोचलो' : 'Arrived at Pickup',
                 icon: Icons.pin_drop_rounded,
                 onClick: () {
                   ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArrived);
                   _sendRideNotification(ref, NotificationType.driverArrived, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Status updated: Driver Arrived at Pickup')),
+                    SnackBar(
+                      content: Text(
+                        strings.isMr ? 'स्थिती अद्यतनित: पिकअपवर पोहोचलो' : 'Status updated: Driver Arrived at Pickup',
+                      ),
+                    ),
                   );
                 },
               ),
             ] else if (activeRide.status == RideStatus.driverArriving) ...[
               PrimaryButton(
-                text: 'Arrived at Pickup',
+                text: strings.isMr ? 'पिकअपवर पोहोचलो' : 'Arrived at Pickup',
                 icon: Icons.pin_drop_rounded,
                 onClick: () {
                   ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArrived);
                   _sendRideNotification(ref, NotificationType.driverArrived, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Status updated: Driver Arrived at Pickup')),
+                    SnackBar(
+                      content: Text(
+                        strings.isMr ? 'स्थिती अद्यतनित: पिकअपवर पोहोचलो' : 'Status updated: Driver Arrived at Pickup',
+                      ),
+                    ),
                   );
                 },
               ),
@@ -274,7 +323,11 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                   ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.rideStarted);
                   _sendRideNotification(ref, NotificationType.rideStarted, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Status updated: Ride Started')),
+                    SnackBar(
+                      content: Text(
+                        strings.isMr ? 'स्थिती अद्यतनित: प्रवास सुरू झाला' : 'Status updated: Ride Started',
+                      ),
+                    ),
                   );
                 },
               ),
@@ -286,13 +339,17 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                   ref.read(rideRepositoryProvider.notifier).completeActiveRide();
                   _sendRideNotification(ref, NotificationType.rideCompleted, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Ride completed successfully!')),
+                    SnackBar(
+                      content: Text(
+                        strings.isMr ? 'प्रवास यशस्वीरित्या पूर्ण झाला!' : 'Ride completed successfully!',
+                      ),
+                    ),
                   );
                 },
               ),
             ] else ...[
               PrimaryButton(
-                text: 'Return to Dashboard',
+                text: strings.isMr ? 'डॅशबोर्डवर परत जा' : 'Return to Dashboard',
                 icon: Icons.dashboard,
                 onClick: () => context.go('/driver/home'),
               ),
@@ -356,17 +413,18 @@ class ActiveRideDriverScreen extends ConsumerWidget {
     }
   }
 
-  Widget _buildStepItem(int stepIndex, String title, RideStatus status) {
+  Widget _buildStepItem(
+      BuildContext context, int stepIndex, String title, RideStatus status) {
     final current = _getDriverStepIndex(status);
     final isPassed = current >= 0 && stepIndex < current;
     final isCurrent = current >= 0 && stepIndex == current;
 
     final circleBg = isPassed
         ? AppColors.success
-        : (isCurrent ? BrandConfig.accentYellow : const Color(0xFFF1F3F5));
+        : (isCurrent ? BrandConfig.accentYellow : context.elevatedAdaptive);
     final circleBorder = isPassed
         ? AppColors.success
-        : (isCurrent ? BrandConfig.textPrimaryBlack : const Color(0xFFCED4DA));
+        : (isCurrent ? BrandConfig.textPrimaryBlack : context.borderAdaptive);
 
     return Column(
       children: [
@@ -385,7 +443,11 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                     ? const Icon(Icons.radio_button_checked, size: 12, color: BrandConfig.textPrimaryBlack)
                     : Text(
                         '${stepIndex + 1}',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: context.textMutedAdaptive,
+                        ),
                       )),
           ),
         ),
@@ -395,14 +457,18 @@ class ActiveRideDriverScreen extends ConsumerWidget {
           style: TextStyle(
             fontSize: 9.5,
             fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-            color: isCurrent ? BrandConfig.textPrimaryBlack : (isPassed ? AppColors.success : AppColors.textMuted),
+            color: isCurrent
+                ? (context.isDarkMode
+                    ? BrandConfig.accentYellow
+                    : BrandConfig.textPrimaryBlack)
+                : (isPassed ? AppColors.success : context.textMutedAdaptive),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStepLine(int leftIndex, RideStatus status) {
+  Widget _buildStepLine(BuildContext context, int leftIndex, RideStatus status) {
     final current = _getDriverStepIndex(status);
     final isPassed = current >= 0 && leftIndex < current;
 
@@ -410,7 +476,7 @@ class ActiveRideDriverScreen extends ConsumerWidget {
       child: Container(
         height: 2,
         margin: const EdgeInsets.only(bottom: 14),
-        color: isPassed ? AppColors.success : const Color(0xFFDEE2E6),
+        color: isPassed ? AppColors.success : context.borderAdaptive,
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:dharride/core/services/customer_driver_location_service.dart';
 import 'package:dharride/data/demo/demo_data.dart';
 import 'package:dharride/data/models/enums.dart';
 import 'package:dharride/data/models/location_model.dart';
+import 'package:dharride/data/models/ride_model.dart';
 import 'package:dharride/data/models/user_model.dart';
 import 'package:dharride/data/repositories/ride_repository.dart';
 
@@ -360,6 +361,89 @@ void main() {
         isNull,
       );
       expect(rideRepo.getRideById(ride.id)!.ratingGiven, equals(5));
+    });
+  });
+
+  group('RideModel & LocationPointModel JSON Serialization Tests', () {
+    test('Round-trips RideModel and LocationPointModel with Admin fields and ISO-8601 UTC timestamps', () {
+      const ride = RideModel(
+        id: 'RIDE-ALIGN-1',
+        customerId: 'usr_cust_01',
+        customerName: 'Aditya Patil',
+        customerPhone: '9822012345',
+        driverId: 'drv_01',
+        driverName: 'Santosh Gaikwad',
+        driverPhone: '9822345678',
+        autoNumber: 'MH-25-BK-1102',
+        driverRating: 4.8,
+        driverUpiId: 'santosh.auto@upi',
+        pickup: LocationPointModel(
+          address: 'Bus Stand Road',
+          placeName: 'Dharashiv Central Bus Stand',
+          latitude: 18.1865,
+          longitude: 76.041,
+        ),
+        destination: LocationPointModel(
+          address: 'Civil Hospital Road',
+          placeName: 'Government Civil Hospital',
+          latitude: 18.181,
+          longitude: 76.038,
+        ),
+        suggestedFare: 30.0,
+        finalFare: 30.0,
+        status: RideStatus.rideCompleted,
+        paymentMethod: PaymentMethod.onlineUpi,
+        paymentStatus: PaymentStatus.confirmed,
+        transactionId: 'UPI-TXN-998877',
+        passengerCount: 2,
+        ratingId: 'RAT-1',
+        ratingGiven: 5,
+        ratingComment: 'Smooth trip',
+        ratingCreatedAt: '2026-12-01T10:15:30Z',
+        ratingPromptDismissed: true,
+        reviewModerationStatus: ReviewModerationStatus.flagged,
+        reviewModerationNote: 'Under review',
+        reviewModeratedAt: '2026-12-01T11:00:00Z',
+        reviewModeratedBy: 'System Admin',
+        createdAt: 'Today, 09:15 AM',
+        acceptedAt: '2026-12-01T09:17:00Z',
+        completedAt: '2026-12-01T09:30:00Z',
+      );
+
+      final json = ride.toJson();
+      expect(json['id'], 'RIDE-ALIGN-1');
+      expect(json['paymentStatus'], 'confirmed');
+      expect(json['transactionId'], 'UPI-TXN-998877');
+      expect(json['reviewModerationStatus'], 'flagged');
+      expect((json['createdAt'] as String).endsWith('Z'), isTrue);
+      expect(json['acceptedAt'], '2026-12-01T09:17:00.000Z');
+      expect(json['completedAt'], '2026-12-01T09:30:00.000Z');
+
+      // UI display formatting on original model stays intact
+      expect(ride.createdAt, 'Today, 09:15 AM');
+
+      final parsed = RideModel.fromJson(json);
+      expect(parsed.id, ride.id);
+      expect(parsed.pickup.placeName, 'Dharashiv Central Bus Stand');
+      expect(parsed.destination.latitude, 18.181);
+      expect(parsed.paymentStatus, PaymentStatus.confirmed);
+      expect(parsed.transactionId, 'UPI-TXN-998877');
+      expect(parsed.reviewModerationStatus, ReviewModerationStatus.flagged);
+      expect(parsed.ratingGiven, 5);
+      expect(parsed.ratingPromptDismissed, isTrue);
+
+      // Accepts backward-compatible 'completed' paymentStatus alias & handles null optional fields safely
+      final legacyAlias = RideModel.fromJson({
+        'id': 'RIDE-LEGACY',
+        'customerId': 'c1',
+        'customerName': 'Customer',
+        'customerPhone': '9000000000',
+        'pickup': {'placeName': 'A', 'address': 'Addr A'},
+        'destination': {'placeName': 'B', 'address': 'Addr B'},
+        'paymentStatus': 'completed',
+      });
+      expect(legacyAlias.paymentStatus, PaymentStatus.confirmed);
+      expect(legacyAlias.driverId, isNull);
     });
   });
 }

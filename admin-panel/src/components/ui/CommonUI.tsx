@@ -11,8 +11,12 @@ export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
     online: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', label: 'Online' },
 
     pending: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'Pending' },
+    markedPaid: { bg: 'bg-blue-50 border-blue-200', text: 'text-blue-700', label: 'Marked Paid' },
+    confirmed: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', label: 'Confirmed' },
     searching: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'Searching' },
     inProgress: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'In Progress' },
+    inReview: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'In Review' },
+    closed: { bg: 'bg-gray-100 border-gray-200', text: 'text-gray-600', label: 'Closed' },
 
     driverAccepted: { bg: 'bg-blue-50 border-blue-200', text: 'text-blue-700', label: 'Driver Assigned' },
     driverArriving: { bg: 'bg-blue-50 border-blue-200', text: 'text-blue-700', label: 'Arriving' },
@@ -24,6 +28,10 @@ export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
     suspended: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', label: 'Suspended' },
     cancelled: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', label: 'Cancelled' },
     offline: { bg: 'bg-gray-100 border-gray-200', text: 'text-gray-600', label: 'Offline' },
+
+    visible: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', label: 'Published' },
+    flagged: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', label: 'Flagged' },
+    hidden: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', label: 'Hidden' },
   };
 
   const style = map[status] || { bg: 'bg-gray-100 border-gray-200', text: 'text-gray-700', label: status };

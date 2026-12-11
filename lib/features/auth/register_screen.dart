@@ -36,6 +36,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   // Stored documents map
   final Map<DocumentType, DriverDocumentItem> _uploadedDocuments = {};
+  final Map<DocumentType, double> _activeDocUploads = {};
 
   static const int _maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
   static const List<String> _allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
@@ -82,9 +83,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
       if (file == null) return;
 
+      setState(() => _activeDocUploads[docType] = 0.25);
+
       // 1. Format validation
       final extension = file.name.split('.').last.toLowerCase();
       if (!_allowedExtensions.contains(extension)) {
+        setState(() => _activeDocUploads.remove(docType));
         _showErrorSnackBar(
           'Unsupported file format (.$extension). Please upload JPG, PNG, or WEBP.',
         );
@@ -93,7 +97,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
       // 2. Size validation
       final Uint8List bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() => _activeDocUploads[docType] = 0.75);
       if (bytes.length > _maxFileSizeBytes) {
+        setState(() => _activeDocUploads.remove(docType));
         final sizeMb = (bytes.length / (1024 * 1024)).toStringAsFixed(1);
         _showErrorSnackBar(
           'File size ($sizeMb MB) exceeds the 5MB limit. Please upload a smaller image.',
@@ -113,11 +120,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       );
 
       setState(() {
+        _activeDocUploads.remove(docType);
         _uploadedDocuments[docType] = docItem;
       });
 
       _showSuccessSnackBar('${docType.titleEn} uploaded successfully! (${docItem.formattedSize})');
     } catch (e) {
+      setState(() => _activeDocUploads.remove(docType));
       debugPrint('Error picking document: $e');
       _showErrorSnackBar('Failed to capture image: $e');
     }
@@ -225,9 +234,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          decoration: BoxDecoration(
+            color: context.surfaceAdaptive,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           child: Column(
@@ -238,7 +247,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 child: Container(
                   width: 44,
                   height: 4,
-                  decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+                  decoration: BoxDecoration(
+                    color: context.borderAdaptive,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -250,7 +262,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       color: BrandConfig.accentYellow.withOpacity(0.2),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.mark_email_read_outlined, color: BrandConfig.textPrimaryBlack, size: 22),
+                    child: Icon(
+                      Icons.mark_email_read_outlined,
+                      color: context.isDarkMode
+                          ? BrandConfig.accentYellow
+                          : BrandConfig.textPrimaryBlack,
+                      size: 22,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -259,11 +277,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       children: [
                         Text(
                           strings.verifyOtp,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: context.textPrimaryAdaptive,
+                          ),
                         ),
                         Text(
                           'OTP sent to +91 ${_phoneController.text.trim()}',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.textSecondaryAdaptive,
+                          ),
                         ),
                       ],
                     ),
@@ -276,14 +301,29 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 keyboardType: TextInputType.number,
                 maxLength: 4,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 8),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 8,
+                  color: context.textPrimaryAdaptive,
+                ),
                 decoration: InputDecoration(
                   counterText: '',
                   hintText: '1234',
-                  hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 8),
+                  hintStyle: TextStyle(
+                    color: context.textMutedAdaptive,
+                    letterSpacing: 8,
+                  ),
                   filled: true,
-                  fillColor: AppColors.surface,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  fillColor: context.elevatedAdaptive,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: context.borderAdaptive),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: context.borderAdaptive),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -439,12 +479,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     return ResponsiveContainer(
       child: Scaffold(
-        backgroundColor: BrandConfig.backgroundWhite,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
-          backgroundColor: BrandConfig.backgroundWhite,
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           elevation: 0,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: BrandConfig.textPrimaryBlack),
+            icon: Icon(Icons.arrow_back, color: context.textPrimaryAdaptive),
             onPressed: () {
               if (existingUser != null) {
                 context.go('/customer/profile');
@@ -455,8 +495,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
           title: Text(
             strings.driverRegistrationTitle,
-            style: const TextStyle(
-              color: BrandConfig.textPrimaryBlack,
+            style: TextStyle(
+              color: context.textPrimaryAdaptive,
               fontWeight: FontWeight.bold,
               fontSize: 18,
             ),
@@ -513,20 +553,30 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     margin: const EdgeInsets.only(bottom: 16),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.borderAdaptive),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.account_circle, color: BrandConfig.textPrimaryBlack, size: 20),
+                        Icon(
+                          Icons.account_circle,
+                          color: context.isDarkMode
+                              ? BrandConfig.accentYellow
+                              : BrandConfig.textPrimaryBlack,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             isMr
                                 ? 'ग्राहक खाते जोडले: ${existingUser.name} (+91 ${existingUser.phone})'
                                 : 'Customer Account Connected: ${existingUser.name} (+91 ${existingUser.phone})',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: context.textPrimaryAdaptive,
+                            ),
                           ),
                         ),
                       ],
@@ -538,12 +588,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 6),
                 TextField(
                   controller: _nameController,
+                  style: TextStyle(color: context.textPrimaryAdaptive),
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.person_outline, size: 20),
                     hintText: isMr ? 'पूर्ण नाव' : 'Full Name',
                     hintStyle: TextStyle(
                       fontSize: 13.5,
-                      color: AppColors.textMuted.withOpacity(0.7),
+                      color: context.textMutedAdaptive,
                       fontWeight: FontWeight.normal,
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -612,7 +663,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     hintText: isMr ? 'मोबाईल नंबर' : 'Mobile Number',
                     hintStyle: TextStyle(
                       fontSize: 13.5,
-                      color: AppColors.textMuted.withOpacity(0.7),
+                      color: context.textMutedAdaptive,
                       fontWeight: FontWeight.normal,
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -635,7 +686,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       hintText: 'MH-25-AB-1234',
                       hintStyle: TextStyle(
                         fontSize: 13.5,
-                        color: AppColors.textMuted.withOpacity(0.7),
+                        color: context.textMutedAdaptive,
                         fontWeight: FontWeight.normal,
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -657,7 +708,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       hintText: isMr ? 'UPI ID टाका' : 'Enter UPI ID',
                       hintStyle: TextStyle(
                         fontSize: 13.5,
-                        color: AppColors.textMuted.withOpacity(0.7),
+                        color: context.textMutedAdaptive,
                         fontWeight: FontWeight.normal,
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -676,7 +727,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       Expanded(
                         child: Text(
                           strings.requiredDocumentsTitle,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: context.textPrimaryAdaptive,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -704,7 +759,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     child: LinearProgressIndicator(
                       value: _uploadProgress,
                       minHeight: 6,
-                      backgroundColor: AppColors.border,
+                      backgroundColor: context.borderAdaptive,
                       valueColor: AlwaysStoppedAnimation<Color>(
                         _uploadedCount == 6 ? AppColors.success : BrandConfig.accentYellowDark,
                       ),
@@ -730,10 +785,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.surfaceAdaptive,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: _documentConsentGiven ? BrandConfig.accentYellowDark : AppColors.border,
+                        color: _documentConsentGiven ? BrandConfig.accentYellowDark : context.borderAdaptive,
                         width: _documentConsentGiven ? 1.5 : 1.0,
                       ),
                     ),
@@ -742,19 +797,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.verified_user_outlined,
                               size: 20,
-                              color: BrandConfig.textPrimaryBlack,
+                              color: context.textPrimaryAdaptive,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 strings.documentConsentTitle,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
-                                  color: BrandConfig.textPrimaryBlack,
+                                  color: context.textPrimaryAdaptive,
                                 ),
                               ),
                             ),
@@ -764,16 +819,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.surface,
+                            color: context.elevatedAdaptive,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.border.withOpacity(0.6)),
+                            border: Border.all(color: context.borderAdaptive),
                           ),
                           child: Text(
                             strings.documentConsentBody,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               height: 1.45,
-                              color: BrandConfig.textSecondary,
+                              color: context.textSecondaryAdaptive,
                             ),
                           ),
                         ),
@@ -786,8 +841,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               height: 24,
                               child: Checkbox(
                                 value: _documentConsentGiven,
-                                activeColor: BrandConfig.textPrimaryBlack,
-                                checkColor: BrandConfig.accentYellow,
+                                activeColor: context.isDarkMode
+                                    ? BrandConfig.accentYellow
+                                    : BrandConfig.textPrimaryBlack,
+                                checkColor: context.isDarkMode
+                                    ? BrandConfig.textPrimaryBlack
+                                    : BrandConfig.accentYellow,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(4),
                                 ),
@@ -800,11 +859,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 onTap: () => setState(() => _documentConsentGiven = !_documentConsentGiven),
                                 child: Text(
                                   strings.documentConsentCheckbox,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     height: 1.4,
-                                    color: BrandConfig.textPrimaryBlack,
+                                    color: context.textPrimaryAdaptive,
                                   ),
                                 ),
                               ),
@@ -831,7 +890,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       onPressed: () => context.go('/login'),
                       child: Text(
                         "Already have an account? ${strings.login}",
-                        style: const TextStyle(color: BrandConfig.textPrimaryBlack, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          color: context.textPrimaryAdaptive,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -845,20 +907,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Widget _buildFieldLabel(String label, {required bool isRequired}) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack),
+    return Builder(
+      builder: (context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: context.textPrimaryAdaptive,
+              ),
+            ),
           ),
-        ),
-        if (isRequired) ...[
-          const SizedBox(width: 4),
-          const Text('*', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+          if (isRequired) ...[
+            const SizedBox(width: 4),
+            const Text('*', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -934,6 +1002,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             ],
           ),
 
+          if (_activeDocUploads[docType] != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: _activeDocUploads[docType],
+                minHeight: 5,
+                backgroundColor: context.borderAdaptive,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  BrandConfig.accentYellow,
+                ),
+              ),
+            ),
+          ],
+
           if (isUploaded) ...[
             const SizedBox(height: 10),
             Container(
@@ -964,12 +1047,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           uploadedDoc.fileName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: context.textPrimaryAdaptive,
+                          ),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           uploadedDoc.formattedSize,
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          style: TextStyle(fontSize: 10, color: context.textMutedAdaptive),
                         ),
                       ],
                     ),
@@ -984,14 +1071,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: context.borderAdaptive),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () => _showEnlargedPreview(uploadedDoc),
-                    icon: const Icon(Icons.visibility_outlined, size: 15, color: BrandConfig.textPrimaryBlack),
+                    icon: Icon(Icons.visibility_outlined, size: 15, color: context.textPrimaryAdaptive),
                     label: Text(
                       strings.preview,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: context.textPrimaryAdaptive),
                     ),
                   ),
                 ),
@@ -1004,10 +1091,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () => _showSourcePickerModal(docType),
-                    icon: const Icon(Icons.sync, size: 15, color: BrandConfig.textPrimaryBlack),
+                    icon: Icon(
+                      Icons.sync,
+                      size: 15,
+                      color: context.isDarkMode ? BrandConfig.accentYellow : BrandConfig.textPrimaryBlack,
+                    ),
                     label: Text(
                       strings.replace,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: context.isDarkMode ? BrandConfig.accentYellow : BrandConfig.textPrimaryBlack,
+                      ),
                     ),
                   ),
                 ),
@@ -1043,14 +1138,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: context.borderAdaptive),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () => _pickDocumentImage(docType, ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined, size: 16, color: BrandConfig.textPrimaryBlack),
+                    icon: Icon(Icons.photo_library_outlined, size: 16, color: context.textPrimaryAdaptive),
                     label: Text(
                       strings.gallery,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: context.textPrimaryAdaptive),
                     ),
                   ),
                 ),
@@ -1068,9 +1163,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        decoration: BoxDecoration(
+          color: ctx.surfaceAdaptive,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         child: Column(
@@ -1078,12 +1173,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Center(
-              child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2))),
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: ctx.borderAdaptive, borderRadius: BorderRadius.circular(2)),
+              ),
             ),
             const SizedBox(height: 14),
             Text(
               'Select Image Source • ${docType.titleEn}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: ctx.textPrimaryAdaptive,
+              ),
             ),
             const SizedBox(height: 16),
             Row(
@@ -1109,15 +1212,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: ctx.borderAdaptive),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: () {
                       Navigator.pop(ctx);
                       _pickDocumentImage(docType, ImageSource.gallery);
                     },
-                    icon: const Icon(Icons.photo_library, color: BrandConfig.textPrimaryBlack),
-                    label: Text(strings.gallery, style: const TextStyle(fontWeight: FontWeight.bold, color: BrandConfig.textPrimaryBlack)),
+                    icon: Icon(Icons.photo_library, color: ctx.textPrimaryAdaptive),
+                    label: Text(
+                      strings.gallery,
+                      style: TextStyle(fontWeight: FontWeight.bold, color: ctx.textPrimaryAdaptive),
+                    ),
                   ),
                 ),
               ],

@@ -4,9 +4,11 @@ import {
   ComplaintStatus,
   DriverModel,
   DriverVerificationStatus,
+  ReviewModerationStatus,
   RideModel,
   UserModel,
 } from '../types/dharride';
+import { applyReviewModeration } from '../utils/rideRatings';
 
 function createSecureDocSvgPreview(title: string, subtitle: string, accent = '#FFC107'): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="360" viewBox="0 0 600 360">
@@ -110,6 +112,7 @@ class MockAdapterStore {
       autoNumber: 'MH-25-AZ-4589',
       upiId: 'ramesh.shinde@ybl',
       verificationStatus: 'approved',
+      isSuspended: false,
       availability: 'online',
       rating: 4.9,
       totalRides: 142,
@@ -184,6 +187,7 @@ class MockAdapterStore {
       autoNumber: 'MH-25-BK-1102',
       upiId: 'santosh.auto@upi',
       verificationStatus: 'approved',
+      isSuspended: false,
       availability: 'online',
       rating: 4.8,
       totalRides: 98,
@@ -198,6 +202,7 @@ class MockAdapterStore {
       autoNumber: 'MH-25-CY-7788',
       upiId: 'sachin.more@oksbi',
       verificationStatus: 'approved',
+      isSuspended: false,
       availability: 'offline',
       rating: 4.7,
       totalRides: 64,
@@ -212,6 +217,7 @@ class MockAdapterStore {
       autoNumber: 'MH-25-BX-8812',
       upiId: 'vikas.jadhav@okaxis',
       verificationStatus: 'pending',
+      isSuspended: false,
       availability: 'offline',
       rating: 4.5,
       totalRides: 0,
@@ -336,7 +342,7 @@ class MockAdapterStore {
       finalFare: 20,
       status: 'rideCompleted',
       paymentMethod: 'cash',
-      paymentStatus: 'completed',
+      paymentStatus: 'confirmed',
       passengerCount: 1,
       ratingGiven: 5,
       ratingComment: 'Clean auto and punctual pickup.',
@@ -370,7 +376,7 @@ class MockAdapterStore {
       finalFare: 45,
       status: 'rideCompleted',
       paymentMethod: 'onlineUpi',
-      paymentStatus: 'completed',
+      paymentStatus: 'confirmed',
       transactionId: 'UPI-TXN-44981203',
       passengerCount: 3,
       ratingGiven: 5,
@@ -539,7 +545,7 @@ class MockAdapterStore {
       rideId: 'RIDE-9018',
       category: 'Fare & Billing',
       description: 'Driver requested ₹10 extra for waiting 5 minutes at railway station.',
-      status: 'inProgress',
+      status: 'inReview',
       adminNotes: 'Reviewing wait-time policy with driver.',
       createdAt: '2026-11-27',
     },
@@ -588,7 +594,12 @@ class MockAdapterStore {
   approveDriver(driverId: string) {
     this.drivers = this.drivers.map((d) =>
       d.id === driverId
-        ? { ...d, verificationStatus: 'approved' as DriverVerificationStatus, rejectionReason: undefined }
+        ? {
+            ...d,
+            verificationStatus: 'approved' as DriverVerificationStatus,
+            isSuspended: false,
+            rejectionReason: undefined,
+          }
         : d
     );
   }
@@ -596,7 +607,13 @@ class MockAdapterStore {
   rejectDriver(driverId: string, reason: string) {
     this.drivers = this.drivers.map((d) =>
       d.id === driverId
-        ? { ...d, verificationStatus: 'rejected' as DriverVerificationStatus, rejectionReason: reason, availability: 'offline' }
+        ? {
+            ...d,
+            verificationStatus: 'rejected' as DriverVerificationStatus,
+            isSuspended: false,
+            rejectionReason: reason,
+            availability: 'offline',
+          }
         : d
     );
   }
@@ -606,7 +623,11 @@ class MockAdapterStore {
       d.id === driverId
         ? {
             ...d,
-            verificationStatus: (suspend ? 'suspended' : 'approved') as DriverVerificationStatus,
+            isSuspended: suspend,
+            // Preserve prior KYC approval status when separating suspension from KYC
+            verificationStatus: (d.verificationStatus === 'suspended'
+              ? 'approved'
+              : d.verificationStatus) as DriverVerificationStatus,
             availability: suspend ? 'offline' : d.availability,
           }
         : d
@@ -623,6 +644,26 @@ class MockAdapterStore {
     this.complaints = this.complaints.map((c) =>
       c.id === id ? { ...c, status, adminNotes: adminNotes ?? c.adminNotes } : c
     );
+  }
+
+  moderateRideReview(
+    rideId: string,
+    status: ReviewModerationStatus,
+    note?: string,
+    adminName = 'System Admin'
+  ): RideModel {
+    let updatedRide: RideModel | undefined;
+    this.rides = this.rides.map((r) => {
+      if (r.id === rideId) {
+        updatedRide = applyReviewModeration(r, status, note, adminName);
+        return updatedRide;
+      }
+      return r;
+    });
+    if (!updatedRide) {
+      throw new Error(`Ride ${rideId} not found.`);
+    }
+    return updatedRide;
   }
 
   markNotificationRead(id: string) {
