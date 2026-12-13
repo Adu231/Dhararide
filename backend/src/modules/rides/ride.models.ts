@@ -1,5 +1,6 @@
 import { type Connection, type Model, Schema, type Types } from 'mongoose';
 import {
+  type CompletionOutboxStatus,
   type DispatchBatchStatus,
   type FareAgreementStatus,
   type PaymentMethod,
@@ -115,6 +116,21 @@ export interface AdminAlertDocument {
   windowHours: number;
   acknowledged: boolean;
   createdAt: Date;
+}
+
+export interface RideCompletionOutboxDocument {
+  _id: Types.ObjectId;
+  rideId: Types.ObjectId;
+  customerUserId: string;
+  driverId: string;
+  driverUserId: string;
+  finalFare: number;
+  status: CompletionOutboxStatus;
+  attempts: number;
+  lastError?: string;
+  syncedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const locationPointSchema = new Schema<RideLocationPoint>(
@@ -267,6 +283,13 @@ const rideDispatchBatchSchema = new Schema<RideDispatchBatchDocument>(
 );
 
 rideDispatchBatchSchema.index({ rideId: 1, batchNumber: 1 }, { unique: true });
+rideDispatchBatchSchema.index(
+  { rideId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'active' },
+  },
+);
 rideDispatchBatchSchema.index({ status: 1, expiresAt: 1 });
 
 const rideAssignmentSchema = new Schema<RideAssignmentDocument>(
@@ -392,6 +415,36 @@ const adminAlertSchema = new Schema<AdminAlertDocument>(
   },
 );
 
+const rideCompletionOutboxSchema = new Schema<RideCompletionOutboxDocument>(
+  {
+    rideId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Ride',
+      required: true,
+      unique: true,
+    },
+    customerUserId: { type: String, required: true },
+    driverId: { type: String, required: true },
+    driverUserId: { type: String, required: true },
+    finalFare: { type: Number, required: true, min: 0 },
+    status: {
+      type: String,
+      enum: ['pending', 'completed', 'failed'],
+      required: true,
+      default: 'pending',
+    },
+    attempts: { type: Number, required: true, default: 0 },
+    lastError: { type: String, required: false, maxlength: 500 },
+    syncedAt: { type: Date, required: false },
+  },
+  {
+    collection: 'ride_completion_outbox',
+    timestamps: true,
+  },
+);
+
+rideCompletionOutboxSchema.index({ status: 1, updatedAt: 1 });
+
 export interface RideDbModels {
   Ride: Model<RideDocument>;
   RideDispatchBatch: Model<RideDispatchBatchDocument>;
@@ -399,6 +452,7 @@ export interface RideDbModels {
   RideLifecycleEvent: Model<RideLifecycleEventDocument>;
   RideCancellation: Model<RideCancellationDocument>;
   AdminAlert: Model<AdminAlertDocument>;
+  RideCompletionOutbox: Model<RideCompletionOutboxDocument>;
 }
 
 export function getRideDbModels(connection: Connection): RideDbModels {
@@ -446,6 +500,15 @@ export function getRideDbModels(connection: Connection): RideDbModels {
     (connection.models['AdminAlert'] as Model<AdminAlertDocument> | undefined) ??
     connection.model<AdminAlertDocument>('AdminAlert', adminAlertSchema);
 
+  const RideCompletionOutbox =
+    (connection.models['RideCompletionOutbox'] as
+      | Model<RideCompletionOutboxDocument>
+      | undefined) ??
+    connection.model<RideCompletionOutboxDocument>(
+      'RideCompletionOutbox',
+      rideCompletionOutboxSchema,
+    );
+
   return {
     Ride,
     RideDispatchBatch,
@@ -453,6 +516,7 @@ export function getRideDbModels(connection: Connection): RideDbModels {
     RideLifecycleEvent,
     RideCancellation,
     AdminAlert,
+    RideCompletionOutbox,
   };
 }
 

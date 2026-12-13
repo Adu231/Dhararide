@@ -131,6 +131,23 @@ export interface SuspiciousCancellationAlert {
   createdAt: string;
 }
 
+export type CompletionOutboxStatus = 'pending' | 'completed' | 'failed';
+
+export interface RideCompletionOutboxRecord {
+  id: string;
+  rideId: string;
+  customerUserId: string;
+  driverId: string;
+  driverUserId: string;
+  finalFare: number;
+  status: CompletionOutboxStatus;
+  attempts: number;
+  lastError?: string;
+  syncedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CustomerRideViewDto {
   id: string;
   rideCode: string;

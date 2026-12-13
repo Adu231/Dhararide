@@ -3,6 +3,7 @@ import { type Connection, Types } from 'mongoose';
 import { AppError } from '../../utils/appError';
 import {
   getRideDbModels,
+  type RideCompletionOutboxDocument,
   type RideDocument,
   type RideDispatchBatchDocument,
 } from './ride.models';
@@ -10,6 +11,7 @@ import {
   type CustomerRideViewDto,
   type DriverRideViewDto,
   type PaymentMethod,
+  type RideCompletionOutboxRecord,
   type RideDispatchBatchRecord,
   type RideLocationPoint,
   type RideRecord,
@@ -43,6 +45,7 @@ export interface DispatchDriverSnapshot {
 
 export interface RideRepository {
   createRide(input: CreateRideInput): Promise<RideRecord>;
+  rollbackOrphanedSearchingRide(rideId: string): Promise<void>;
   findRideById(rideId: string): Promise<RideRecord | null>;
   findRideByIdempotencyKey(
     customerUserId: string,
@@ -117,6 +120,14 @@ export interface RideRepository {
     completedAt: Date;
     requestId?: string;
   }): Promise<RideRecord | null>;
+  findCompletionOutboxByRideId(
+    rideId: string,
+  ): Promise<RideCompletionOutboxRecord | null>;
+  markCompletionOutboxCompleted(rideId: string, syncedAt: Date): Promise<void>;
+  recordCompletionOutboxFailure(
+    rideId: string,
+    errorMessage: string,
+  ): Promise<void>;
 
   cancelRideAtomically(params: {
     rideId: string;
@@ -299,6 +310,34 @@ function mapBatchDoc(doc: RideDispatchBatchDocument): RideDispatchBatchRecord {
   };
 }
 
+function mapOutboxDoc(
+  doc: RideCompletionOutboxDocument,
+): RideCompletionOutboxRecord {
+  return {
+    id: doc._id.toString(),
+    rideId: doc.rideId.toString(),
+    customerUserId: doc.customerUserId,
+    driverId: doc.driverId,
+    driverUserId: doc.driverUserId,
+    finalFare: doc.finalFare,
+    status: doc.status,
+    attempts: doc.attempts,
+    lastError: doc.lastError,
+    syncedAt: doc.syncedAt?.toISOString(),
+    createdAt: doc.createdAt.toISOString(),
+    updatedAt: doc.updatedAt.toISOString(),
+  };
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
 const ACTIVE_RIDE_STATUSES = [
   'searching',
   'driver_assigned',
@@ -372,6 +411,25 @@ export class MongooseRideRepository implements RideRepository {
     });
 
     return mapRideDoc(doc);
+  }
+
+  public async rollbackOrphanedSearchingRide(rideId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(rideId)) {
+      return;
+    }
+    const { Ride, RideDispatchBatch, RideLifecycleEvent } = this.getModels();
+    const rideObjId = new Types.ObjectId(rideId);
+    const hasBatch = await RideDispatchBatch.exists({ rideId: rideObjId });
+    if (hasBatch) {
+      return;
+    }
+    const deleted = await Ride.deleteOne({
+      _id: rideObjId,
+      status: 'searching',
+    }).exec();
+    if (deleted.deletedCount === 1) {
+      await RideLifecycleEvent.deleteMany({ rideId: rideObjId }).exec();
+    }
   }
 
   public async findRideById(rideId: string): Promise<RideRecord | null> {
@@ -457,16 +515,27 @@ export class MongooseRideRepository implements RideRepository {
     const { Ride, RideDispatchBatch } = this.getModels();
     const rideObjId = new Types.ObjectId(params.rideId);
 
-    const batchDoc = await RideDispatchBatch.create({
-      rideId: rideObjId,
-      batchNumber: params.batchNumber,
-      driverIds: params.driverIds,
-      driverUserIds: params.driverUserIds,
-      declinedDriverIds: [],
-      status: 'active',
-      dispatchedAt: params.dispatchedAt,
-      expiresAt: params.expiresAt,
-    });
+    let batchDoc: RideDispatchBatchDocument;
+    try {
+      batchDoc = await RideDispatchBatch.create({
+        rideId: rideObjId,
+        batchNumber: params.batchNumber,
+        driverIds: params.driverIds,
+        driverUserIds: params.driverUserIds,
+        declinedDriverIds: [],
+        status: 'active',
+        dispatchedAt: params.dispatchedAt,
+        expiresAt: params.expiresAt,
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        const existingActive = await this.findActiveBatchForRide(params.rideId);
+        if (existingActive) {
+          return existingActive;
+        }
+      }
+      throw error;
+    }
 
     await Ride.updateOne(
       { _id: rideObjId, status: 'searching' },
@@ -620,6 +689,20 @@ export class MongooseRideRepository implements RideRepository {
       );
     }
 
+    const restoreBatchIfUnused = async () => {
+      await RideDispatchBatch.updateOne(
+        {
+          _id: batchUpdated._id,
+          status: 'accepted',
+          acceptedDriverId: params.driver.driverId,
+        },
+        {
+          $set: { status: 'active' },
+          $unset: { acceptedDriverId: 1 },
+        },
+      ).exec();
+    };
+
     try {
       await RideAssignment.create({
         rideId: new Types.ObjectId(params.rideId),
@@ -629,46 +712,61 @@ export class MongooseRideRepository implements RideRepository {
         agreedFare: params.agreedFare,
         assignedAt: params.acceptedAt,
       });
-    } catch {
-      throw new AppError(
-        'This ride has already been accepted by another Driver.',
-        409,
-        'RIDE_ALREADY_ASSIGNED',
-      );
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new AppError(
+          'This ride has already been accepted by another Driver.',
+          409,
+          'RIDE_ALREADY_ASSIGNED',
+        );
+      }
+      await restoreBatchIfUnused();
+      throw error;
     }
 
-    const updatedRide = await Ride.findOneAndUpdate(
-      {
-        _id: params.rideId,
-        status: 'searching',
-        driverId: { $exists: false },
-        activeBatchId: params.batchId,
-      },
-      {
-        $set: {
-          status: 'driver_assigned',
-          driverId: params.driver.driverId,
-          driverUserId: params.driver.userId,
-          driverName: params.driver.name,
-          driverPhone: params.driver.phone,
-          autoNumber: params.driver.autoNumber,
-          driverRating: params.driver.rating,
-          ...(params.driver.upiId ? { driverUpiId: params.driver.upiId } : {}),
-          agreedFare: params.agreedFare,
-          finalFare: params.agreedFare,
-          fareAgreementStatus: 'mutually_agreed',
-          acceptedAt: params.acceptedAt,
+    let updatedRide: RideDocument | null = null;
+    try {
+      updatedRide = await Ride.findOneAndUpdate(
+        {
+          _id: params.rideId,
+          status: 'searching',
+          driverId: { $exists: false },
+          activeBatchId: params.batchId,
         },
-        $unset: { activeBatchId: 1 },
-      },
-      { new: true },
-    ).exec();
+        {
+          $set: {
+            status: 'driver_assigned',
+            driverId: params.driver.driverId,
+            driverUserId: params.driver.userId,
+            driverName: params.driver.name,
+            driverPhone: params.driver.phone,
+            autoNumber: params.driver.autoNumber,
+            driverRating: params.driver.rating,
+            ...(params.driver.upiId ? { driverUpiId: params.driver.upiId } : {}),
+            agreedFare: params.agreedFare,
+            finalFare: params.agreedFare,
+            fareAgreementStatus: 'mutually_agreed',
+            acceptedAt: params.acceptedAt,
+          },
+          $unset: { activeBatchId: 1 },
+        },
+        { new: true },
+      ).exec();
+    } catch (error) {
+      await RideAssignment.deleteOne({
+        rideId: new Types.ObjectId(params.rideId),
+        driverId: params.driver.driverId,
+      }).exec();
+      await restoreBatchIfUnused();
+      throw error;
+    }
 
     if (!updatedRide) {
       await RideAssignment.deleteOne({
         rideId: new Types.ObjectId(params.rideId),
         driverId: params.driver.driverId,
       }).exec();
+      await restoreBatchIfUnused();
       throw new AppError(
         'This ride is no longer available for acceptance.',
         409,
@@ -808,7 +906,7 @@ export class MongooseRideRepository implements RideRepository {
     if (!Types.ObjectId.isValid(params.rideId)) {
       return null;
     }
-    const { Ride, RideLifecycleEvent } = this.getModels();
+    const { Ride, RideLifecycleEvent, RideCompletionOutbox } = this.getModels();
     const updated = await Ride.findOneAndUpdate(
       {
         _id: params.rideId,
@@ -825,16 +923,84 @@ export class MongooseRideRepository implements RideRepository {
     ).exec();
 
     if (updated) {
-      await RideLifecycleEvent.create({
-        rideId: updated._id,
-        fromStatus: 'in_progress',
-        toStatus: 'completed',
-        actorUserId: params.driverUserId,
-        actorRole: 'driver',
-        requestId: params.requestId,
-      });
+      await Promise.all([
+        RideLifecycleEvent.create({
+          rideId: updated._id,
+          fromStatus: 'in_progress',
+          toStatus: 'completed',
+          actorUserId: params.driverUserId,
+          actorRole: 'driver',
+          requestId: params.requestId,
+        }),
+        RideCompletionOutbox.updateOne(
+          { rideId: updated._id },
+          {
+            $setOnInsert: {
+              rideId: updated._id,
+              customerUserId: updated.customerUserId,
+              driverId: updated.driverId ?? '',
+              driverUserId: updated.driverUserId ?? params.driverUserId,
+              finalFare: updated.finalFare ?? updated.suggestedFare,
+              status: 'pending',
+              attempts: 0,
+            },
+          },
+          { upsert: true },
+        ).exec(),
+      ]);
     }
     return updated ? mapRideDoc(updated) : null;
+  }
+
+  public async findCompletionOutboxByRideId(
+    rideId: string,
+  ): Promise<RideCompletionOutboxRecord | null> {
+    if (!Types.ObjectId.isValid(rideId)) {
+      return null;
+    }
+    const { RideCompletionOutbox } = this.getModels();
+    const doc = await RideCompletionOutbox.findOne({
+      rideId: new Types.ObjectId(rideId),
+    }).exec();
+    return doc ? mapOutboxDoc(doc) : null;
+  }
+
+  public async markCompletionOutboxCompleted(
+    rideId: string,
+    syncedAt: Date,
+  ): Promise<void> {
+    if (!Types.ObjectId.isValid(rideId)) {
+      return;
+    }
+    const { RideCompletionOutbox } = this.getModels();
+    await RideCompletionOutbox.updateOne(
+      { rideId: new Types.ObjectId(rideId) },
+      {
+        $set: { status: 'completed', syncedAt },
+        $unset: { lastError: 1 },
+        $inc: { attempts: 1 },
+      },
+    ).exec();
+  }
+
+  public async recordCompletionOutboxFailure(
+    rideId: string,
+    errorMessage: string,
+  ): Promise<void> {
+    if (!Types.ObjectId.isValid(rideId)) {
+      return;
+    }
+    const { RideCompletionOutbox } = this.getModels();
+    await RideCompletionOutbox.updateOne(
+      { rideId: new Types.ObjectId(rideId), status: { $ne: 'completed' } },
+      {
+        $set: {
+          status: 'failed',
+          lastError: errorMessage.slice(0, 500),
+        },
+        $inc: { attempts: 1 },
+      },
+    ).exec();
   }
 
   public async cancelRideAtomically(params: {

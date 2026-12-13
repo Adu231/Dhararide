@@ -1,3 +1,11 @@
+import {
+  cellToLatLng,
+  getResolution,
+  gridDisk,
+  isValidCell,
+  latLngToCell,
+} from 'h3-js';
+
 export const DEFAULT_H3_RESOLUTION = 8;
 export const DEFAULT_SEARCH_RING_SIZE = 2;
 
@@ -32,9 +40,9 @@ export function haversineDistanceKm(
 }
 
 /**
- * Resolution-8 hexagonal cell mapper matching `lib/core/services/h3_service.dart`
- * so mobile location updates and backend H3 cells partition cleanly without
- * native C++ bindings or paid map APIs.
+ * Standard Uber H3 geospatial indexing (via `h3-js`) at Resolution 8
+ * for accurate icosahedral hexagon discovery and k-ring expansion without
+ * paid map APIs.
  */
 export function geoToCell(
   lat: number,
@@ -44,50 +52,41 @@ export function geoToCell(
   if (!isValidCoordinate(lat, lon)) {
     return null;
   }
-
-  const spacing = 0.0041 * Math.pow(3, (8 - resolution) / 2);
-  const y = Math.round(lat / (spacing * 1.5));
-  const xOffset = y % 2 !== 0 ? (spacing * Math.sqrt(3)) / 2 : 0.0;
-  const x = Math.round((lon - xOffset) / (spacing * Math.sqrt(3)));
-
-  const unsignedX = (x + 100000) & 0xffffff;
-  const unsignedY = (y + 100000) & 0xffffff;
-
-  return `8${resolution.toString(16)}${unsignedX.toString(16).padStart(6, '0')}${unsignedY
-    .toString(16)
-    .padStart(6, '0')}`;
+  const safeRes = Math.min(Math.max(0, Math.floor(resolution)), 15);
+  try {
+    return latLngToCell(lat, lon, safeRes);
+  } catch {
+    return null;
+  }
 }
 
 export function getGridDisk(
   cellIndex: string,
   ringSize = DEFAULT_SEARCH_RING_SIZE,
 ): string[] {
-  const results = new Set<string>([cellIndex]);
-  if (cellIndex.length < 14) {
-    return Array.from(results);
+  if (!cellIndex || !isValidCell(cellIndex)) {
+    return [];
   }
-
-  const resChar = cellIndex.slice(1, 2);
-  const xVal = Number.parseInt(cellIndex.slice(2, 8), 16);
-  const yVal = Number.parseInt(cellIndex.slice(8, 14), 16);
-  if (!Number.isFinite(xVal) || !Number.isFinite(yVal)) {
-    return Array.from(results);
+  const boundedRing = Math.min(Math.max(0, Math.floor(ringSize)), 10);
+  try {
+    return gridDisk(cellIndex, boundedRing);
+  } catch {
+    return [cellIndex];
   }
-
-  for (let dx = -ringSize; dx <= ringSize; dx++) {
-    for (let dy = -ringSize; dy <= ringSize; dy++) {
-      if (Math.abs(dx) + Math.abs(dy) <= ringSize * 2) {
-        const nx = (xVal + dx) & 0xffffff;
-        const ny = (yVal + dy) & 0xffffff;
-        results.add(
-          `8${resChar}${nx.toString(16).padStart(6, '0')}${ny
-            .toString(16)
-            .padStart(6, '0')}`,
-        );
-      }
-    }
-  }
-
-  return Array.from(results);
 }
 
+export function isValidH3Index(cellIndex: string): boolean {
+  return Boolean(cellIndex && isValidCell(cellIndex));
+}
+
+export function getH3Resolution(cellIndex: string): number {
+  return getResolution(cellIndex);
+}
+
+export function getH3CellCenter(cellIndex: string): [number, number] | null {
+  if (!isValidH3Index(cellIndex)) {
+    return null;
+  }
+  const [lat, lng] = cellToLatLng(cellIndex);
+  return [lat, lng];
+}

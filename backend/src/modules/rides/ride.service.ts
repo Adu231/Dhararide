@@ -1,4 +1,4 @@
-import { type Logger } from '../../logs/logger';
+import { type Logger, sanitizeLogString } from '../../logs/logger';
 import { type AuthenticatedRequestContext } from '../../types/common';
 import { AppError } from '../../utils/appError';
 import {
@@ -374,11 +374,18 @@ export class RideService {
       requestId: params.requestId,
     });
 
-    const { ride: dispatchedRide } = await this.dispatchNextBatch(
-      created,
-      [],
-      params.requestId,
-    );
+    let dispatchedRide: RideRecord;
+    try {
+      const result = await this.dispatchNextBatch(
+        created,
+        [],
+        params.requestId,
+      );
+      dispatchedRide = result.ride;
+    } catch (error) {
+      await this.rideRepo.rollbackOrphanedSearchingRide(created.id);
+      throw error;
+    }
 
     const view = toCustomerRideView(dispatchedRide);
 
@@ -829,14 +836,24 @@ export class RideService {
     }
 
     const arrivalRec = await this.rideRedisStore.getArrivalCode(ride.id);
-    if (
-      !arrivalRec ||
-      arrivalRec.driverUserId !== params.auth.userId ||
-      this.nowProvider() > arrivalRec.expiresAtMs
-    ) {
-      if (arrivalRec) {
-        await this.rideRedisStore.deleteArrivalCode(ride.id);
+    if (!arrivalRec || arrivalRec.driverUserId !== params.auth.userId) {
+      const latest = await this.rideRepo.findRideById(ride.id);
+      if (latest?.arrivalCodeVerified) {
+        throw new AppError(
+          'Arrival code has already been verified for this ride.',
+          409,
+          'ARRIVAL_CODE_ALREADY_VERIFIED',
+        );
       }
+      throw new AppError(
+        'Arrival verification code has expired.',
+        401,
+        'ARRIVAL_CODE_EXPIRED',
+      );
+    }
+
+    if (this.nowProvider() > arrivalRec.expiresAtMs) {
+      await this.rideRedisStore.deleteArrivalCode(ride.id);
       throw new AppError(
         'Arrival verification code has expired.',
         401,
@@ -863,7 +880,14 @@ export class RideService {
     );
 
     if (!isMatch) {
-      const nextAttempts = arrivalRec.attempts + 1;
+      const remainingSec = Math.max(
+        1,
+        Math.ceil((arrivalRec.expiresAtMs - this.nowProvider()) / 1000),
+      );
+      const nextAttempts = await this.rideRedisStore.incrementArrivalAttempt(
+        ride.id,
+        remainingSec,
+      );
       if (nextAttempts >= arrivalRec.maxAttempts) {
         await this.rideRedisStore.deleteArrivalCode(ride.id);
         throw new AppError(
@@ -872,10 +896,6 @@ export class RideService {
           'ARRIVAL_CODE_MAX_ATTEMPTS_EXCEEDED',
         );
       }
-      const remainingSec = Math.max(
-        1,
-        Math.ceil((arrivalRec.expiresAtMs - this.nowProvider()) / 1000),
-      );
       await this.rideRedisStore.saveArrivalCode(
         ride.id,
         { ...arrivalRec, attempts: nextAttempts },
@@ -888,9 +908,8 @@ export class RideService {
       );
     }
 
-    // Consume single-use code before updating Ride state.
-    await this.rideRedisStore.deleteArrivalCode(ride.id);
-
+    // Atomic DB gate executes BEFORE/WITH single-use Redis cleanup so concurrent
+    // valid verification requests cannot both win.
     const updated = await this.rideRepo.markArrivalCodeVerifiedAtomically({
       rideId: ride.id,
       driverUserId: params.auth.userId,
@@ -898,6 +917,14 @@ export class RideService {
       requestId: params.requestId,
     });
     if (!updated) {
+      const latest = await this.rideRepo.findRideById(ride.id);
+      if (latest?.arrivalCodeVerified) {
+        throw new AppError(
+          'Arrival code has already been verified for this ride.',
+          409,
+          'ARRIVAL_CODE_ALREADY_VERIFIED',
+        );
+      }
       throw new AppError(
         'Arrival verification could not be applied to current ride state.',
         409,
@@ -905,6 +932,7 @@ export class RideService {
       );
     }
 
+    await this.rideRedisStore.deleteArrivalCode(ride.id);
     return toDriverRideView(updated);
   }
 
@@ -982,6 +1010,38 @@ export class RideService {
     return view;
   }
 
+  private async syncCompletionOutbox(ride: RideRecord): Promise<void> {
+    const existingOutbox = await this.rideRepo.findCompletionOutboxByRideId(
+      ride.id,
+    );
+    if (existingOutbox?.status === 'completed') {
+      return;
+    }
+
+    try {
+      await this.profileBridge.incrementLifetimeCounters({
+        rideId: ride.id,
+        customerUserId: ride.customerUserId,
+        driverId: ride.driverId ?? '',
+        driverUserId: ride.driverUserId ?? '',
+        finalFare: ride.finalFare ?? ride.suggestedFare,
+      });
+      await this.rideRepo.markCompletionOutboxCompleted(
+        ride.id,
+        new Date(this.nowProvider()),
+      );
+    } catch (error) {
+      const safeMsg =
+        error instanceof Error ? sanitizeLogString(error.message) : 'Counter sync failed';
+      await this.rideRepo.recordCompletionOutboxFailure(ride.id, safeMsg);
+      this.logger.warn('Lifetime counter outbox sync deferred for retry', {
+        rideId: ride.id,
+        reason: safeMsg,
+      });
+      throw error;
+    }
+  }
+
   public async completeRide(params: {
     auth: AuthenticatedRequestContext;
     rideId: string;
@@ -1010,7 +1070,32 @@ export class RideService {
         'FORBIDDEN',
       );
     }
-    if (ride.status !== 'in_progress') {
+
+    let completedRide: RideRecord;
+    if (ride.status === 'completed') {
+      completedRide = ride;
+    } else if (ride.status === 'in_progress') {
+      const transitioned = await this.rideRepo.completeRideAtomically({
+        rideId: ride.id,
+        driverUserId: params.auth.userId,
+        completedAt: new Date(this.nowProvider()),
+        requestId: params.requestId,
+      });
+      if (!transitioned) {
+        const latest = await this.rideRepo.findRideById(ride.id);
+        if (latest && latest.status === 'completed') {
+          completedRide = latest;
+        } else {
+          throw new AppError(
+            'Ride could not be completed in its current state.',
+            409,
+            'INVALID_STATUS_TRANSITION',
+          );
+        }
+      } else {
+        completedRide = transitioned;
+      }
+    } else {
       throw new AppError(
         `Cannot complete ride from status '${ride.status}'.`,
         409,
@@ -1018,28 +1103,9 @@ export class RideService {
       );
     }
 
-    const updated = await this.rideRepo.completeRideAtomically({
-      rideId: ride.id,
-      driverUserId: params.auth.userId,
-      completedAt: new Date(this.nowProvider()),
-      requestId: params.requestId,
-    });
-    if (!updated) {
-      throw new AppError(
-        'Ride could not be completed in its current state.',
-        409,
-        'INVALID_STATUS_TRANSITION',
-      );
-    }
+    await this.syncCompletionOutbox(completedRide);
 
-    await this.profileBridge.incrementLifetimeCounters({
-      customerUserId: updated.customerUserId,
-      driverId: updated.driverId ?? '',
-      driverUserId: updated.driverUserId ?? '',
-      finalFare: updated.finalFare ?? updated.suggestedFare,
-    });
-
-    const view = toDriverRideView(updated);
+    const view = toDriverRideView(completedRide);
     if (params.idempotencyKey) {
       await this.rideRedisStore.saveIdempotencyRecord(
         'complete_ride',

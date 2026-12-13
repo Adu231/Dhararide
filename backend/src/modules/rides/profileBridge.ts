@@ -1,4 +1,4 @@
-import { type Connection, Types } from 'mongoose';
+import { type Connection, type Model, Schema, Types } from 'mongoose';
 import { type Logger } from '../../logs/logger';
 import { AppError } from '../../utils/appError';
 import { getProfileAuthModels } from '../auth/auth.models';
@@ -9,21 +9,65 @@ import {
 } from './ride.repository';
 import { type SuspiciousCancellationAlert } from './ride.types';
 
+export type StatsLedgerTargetType =
+  | 'customer_user'
+  | 'driver_user'
+  | 'driver_profile';
+
+interface ProfileStatsLedgerDocument {
+  _id: Types.ObjectId;
+  rideId: string;
+  targetType: StatsLedgerTargetType;
+  targetId: string;
+  appliedAt: Date;
+}
+
+const profileStatsLedgerSchema = new Schema<ProfileStatsLedgerDocument>(
+  {
+    rideId: { type: String, required: true },
+    targetType: {
+      type: String,
+      enum: ['customer_user', 'driver_user', 'driver_profile'],
+      required: true,
+    },
+    targetId: { type: String, required: true },
+    appliedAt: { type: Date, required: true },
+  },
+  {
+    collection: 'profile_stats_ledger',
+  },
+);
+
+profileStatsLedgerSchema.index(
+  { rideId: 1, targetType: 1, targetId: 1 },
+  { unique: true },
+);
+
 /**
  * Cross-cluster boundary between Ride DB operations and Profile DB driver/user
- * metadata. Strictly separates database connections while preserving lifetime
- * stats in Profile DB.
+ * metadata. Strictly separates database connections while preserving idempotent
+ * lifetime stats in Profile DB via a per-target ledger collection.
  */
 export interface ProfileRideBridge {
   filterEligibleOnlineApprovedDrivers(
     driverIds: string[],
   ): Promise<DispatchDriverSnapshot[]>;
   incrementLifetimeCounters(params: {
+    rideId: string;
     customerUserId: string;
     driverId: string;
     driverUserId: string;
     finalFare: number;
   }): Promise<void>;
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: number }).code === 11000
+  );
 }
 
 export class MongooseProfileRideBridge implements ProfileRideBridge {
@@ -42,9 +86,19 @@ export class MongooseProfileRideBridge implements ProfileRideBridge {
         'DATABASE_UNAVAILABLE',
       );
     }
+    const ProfileStatsLedger =
+      (conn.models['ProfileStatsLedger'] as
+        | Model<ProfileStatsLedgerDocument>
+        | undefined) ??
+      conn.model<ProfileStatsLedgerDocument>(
+        'ProfileStatsLedger',
+        profileStatsLedgerSchema,
+      );
+
     return {
       ...getProfileAuthModels(conn),
       ...getProfileDriverModels(conn),
+      ProfileStatsLedger,
     };
   }
 
@@ -77,34 +131,84 @@ export class MongooseProfileRideBridge implements ProfileRideBridge {
     }));
   }
 
+  private async applyOnce(
+    rideId: string,
+    targetType: StatsLedgerTargetType,
+    targetId: string,
+    applyFn: () => Promise<void>,
+  ): Promise<void> {
+    if (!Types.ObjectId.isValid(targetId)) {
+      return;
+    }
+    const { ProfileStatsLedger } = this.getModels();
+
+    try {
+      await ProfileStatsLedger.create({
+        rideId,
+        targetType,
+        targetId,
+        appliedAt: new Date(),
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        // Counter increment for this target and ride was already applied cleanly.
+        return;
+      }
+      throw error;
+    }
+
+    try {
+      await applyFn();
+    } catch (error) {
+      // Remove ledger lock so a subsequent outbox retry applies this increment.
+      await ProfileStatsLedger.deleteOne({
+        rideId,
+        targetType,
+        targetId,
+      }).exec();
+      throw error;
+    }
+  }
+
   public async incrementLifetimeCounters(params: {
+    rideId: string;
     customerUserId: string;
     driverId: string;
     driverUserId: string;
     finalFare: number;
   }): Promise<void> {
     const { User, DriverProfile } = this.getModels();
-    const ops: Promise<unknown>[] = [];
 
-    if (Types.ObjectId.isValid(params.customerUserId)) {
-      ops.push(
-        User.updateOne(
+    await this.applyOnce(
+      params.rideId,
+      'customer_user',
+      params.customerUserId,
+      async () => {
+        await User.updateOne(
           { _id: new Types.ObjectId(params.customerUserId) },
           { $inc: { totalRides: 1 } },
-        ).exec(),
-      );
-    }
-    if (Types.ObjectId.isValid(params.driverUserId)) {
-      ops.push(
-        User.updateOne(
+        ).exec();
+      },
+    );
+
+    await this.applyOnce(
+      params.rideId,
+      'driver_user',
+      params.driverUserId,
+      async () => {
+        await User.updateOne(
           { _id: new Types.ObjectId(params.driverUserId) },
           { $inc: { totalRides: 1 } },
-        ).exec(),
-      );
-    }
-    if (Types.ObjectId.isValid(params.driverId)) {
-      ops.push(
-        DriverProfile.updateOne(
+        ).exec();
+      },
+    );
+
+    await this.applyOnce(
+      params.rideId,
+      'driver_profile',
+      params.driverId,
+      async () => {
+        await DriverProfile.updateOne(
           { _id: new Types.ObjectId(params.driverId) },
           {
             $inc: {
@@ -112,11 +216,9 @@ export class MongooseProfileRideBridge implements ProfileRideBridge {
               totalEarnings: Math.max(0, params.finalFare),
             },
           },
-        ).exec(),
-      );
-    }
-
-    await Promise.all(ops);
+        ).exec();
+      },
+    );
   }
 }
 
@@ -149,4 +251,3 @@ export class RideAdminAlertNotifier implements AdminAlertNotifier {
     });
   }
 }
-

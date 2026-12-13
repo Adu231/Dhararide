@@ -37,6 +37,15 @@ import {
 import { type HealthDependencyProvider } from '../src/modules/health/health.types';
 import { createRideModule } from '../src/modules/rides';
 import { calculateServerFare } from '../src/modules/rides/fareService';
+import { latLngToCell } from 'h3-js';
+import {
+  geoToCell,
+  getGridDisk,
+  getH3CellCenter,
+  getH3Resolution,
+  haversineDistanceKm,
+  isValidH3Index,
+} from '../src/modules/rides/h3Spatial';
 import { type ProfileRideBridge } from '../src/modules/rides/profileBridge';
 import {
   type CreateRideInput,
@@ -47,6 +56,7 @@ import {
 import {
   type RideAssignmentRecord,
   type RideCancellationRecord,
+  type RideCompletionOutboxRecord,
   type RideDispatchBatchRecord,
   type RideRecord,
   type SuspiciousCancellationAlert,
@@ -388,8 +398,10 @@ class InMemoryRideRepo implements RideRepository {
   public readonly rides = new Map<string, RideRecord>();
   public readonly batches = new Map<string, RideDispatchBatchRecord>();
   public readonly assignments = new Map<string, RideAssignmentRecord>();
+  public readonly outboxes = new Map<string, RideCompletionOutboxRecord>();
   public readonly cancellations: RideCancellationRecord[] = [];
   public readonly alerts: SuspiciousCancellationAlert[] = [];
+  public failNextAcceptRideUpdate = false;
   public nowOffsetMs = 0;
 
   private now(): Date {
@@ -426,6 +438,17 @@ class InMemoryRideRepo implements RideRepository {
     };
     this.rides.set(id, record);
     return { ...record };
+  }
+
+  public async rollbackOrphanedSearchingRide(rideId: string): Promise<void> {
+    const hasBatch = Array.from(this.batches.values()).some(
+      (b) => b.rideId === rideId,
+    );
+    if (hasBatch) return;
+    const r = this.rides.get(rideId);
+    if (r && r.status === 'searching') {
+      this.rides.delete(rideId);
+    }
   }
 
   public async findRideById(rideId: string): Promise<RideRecord | null> {
@@ -501,6 +524,10 @@ class InMemoryRideRepo implements RideRepository {
     dispatchedAt: Date;
     expiresAt: Date;
   }): Promise<RideDispatchBatchRecord> {
+    const existingActive = await this.findActiveBatchForRide(params.rideId);
+    if (existingActive) {
+      return existingActive;
+    }
     const batch: RideDispatchBatchRecord = {
       id: `batch_${crypto.randomUUID()}`,
       rideId: params.rideId,
@@ -618,6 +645,18 @@ class InMemoryRideRepo implements RideRepository {
     b.status = 'accepted';
     b.acceptedDriverId = params.driver.driverId;
 
+    if (this.failNextAcceptRideUpdate) {
+      this.failNextAcceptRideUpdate = false;
+      // Rollback batch lock atomically before surfacing transient DB error
+      b.status = 'active';
+      b.acceptedDriverId = undefined;
+      throw new AppError(
+        'Transient Ride DB error during acceptance.',
+        503,
+        'DATABASE_UNAVAILABLE',
+      );
+    }
+
     this.assignments.set(params.rideId, {
       id: `asgn_${crypto.randomUUID()}`,
       rideId: params.rideId,
@@ -718,7 +757,49 @@ class InMemoryRideRepo implements RideRepository {
     }
     r.status = 'completed';
     r.completedAt = params.completedAt.toISOString();
+    if (!this.outboxes.has(r.id)) {
+      const nowIso = params.completedAt.toISOString();
+      this.outboxes.set(r.id, {
+        id: `obx_${crypto.randomUUID()}`,
+        rideId: r.id,
+        customerUserId: r.customerUserId,
+        driverId: r.driverId ?? '',
+        driverUserId: r.driverUserId ?? params.driverUserId,
+        finalFare: r.finalFare ?? r.suggestedFare,
+        status: 'pending',
+        attempts: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
     return { ...r };
+  }
+
+  public async findCompletionOutboxByRideId(rideId: string) {
+    const obx = this.outboxes.get(rideId);
+    return obx ? { ...obx } : null;
+  }
+
+  public async markCompletionOutboxCompleted(rideId: string, syncedAt: Date) {
+    const obx = this.outboxes.get(rideId);
+    if (obx) {
+      obx.status = 'completed';
+      obx.syncedAt = syncedAt.toISOString();
+      obx.lastError = undefined;
+      obx.attempts += 1;
+    }
+  }
+
+  public async recordCompletionOutboxFailure(
+    rideId: string,
+    errorMessage: string,
+  ) {
+    const obx = this.outboxes.get(rideId);
+    if (obx && obx.status !== 'completed') {
+      obx.status = 'failed';
+      obx.lastError = errorMessage;
+      obx.attempts += 1;
+    }
   }
 
   public async cancelRideAtomically(params: {
@@ -790,6 +871,8 @@ class InMemoryRideRepo implements RideRepository {
 class TestProfileRideBridge implements ProfileRideBridge {
   private readonly authRepo: Phase4AuthRepo;
   private readonly driverRepo: Phase4DriverRepo;
+  private readonly appliedLedger = new Set<string>();
+  public failNextDriverProfileIncrement = false;
 
   constructor(authRepo: Phase4AuthRepo, driverRepo: Phase4DriverRepo) {
     this.authRepo = authRepo;
@@ -822,19 +905,43 @@ class TestProfileRideBridge implements ProfileRideBridge {
   }
 
   public async incrementLifetimeCounters(params: {
+    rideId: string;
     customerUserId: string;
     driverId: string;
     driverUserId: string;
     finalFare: number;
   }): Promise<void> {
-    const cust = this.authRepo.users.get(params.customerUserId);
-    if (cust) cust.totalRides += 1;
-    const drvUser = this.authRepo.users.get(params.driverUserId);
-    if (drvUser) drvUser.totalRides += 1;
-    const drv = this.driverRepo.drivers.get(params.driverId);
-    if (drv) {
-      drv.totalRides += 1;
-      drv.totalEarnings += params.finalFare;
+    const custKey = `${params.rideId}:customer_user:${params.customerUserId}`;
+    if (!this.appliedLedger.has(custKey)) {
+      const cust = this.authRepo.users.get(params.customerUserId);
+      if (cust) cust.totalRides += 1;
+      this.appliedLedger.add(custKey);
+    }
+
+    const drvUserKey = `${params.rideId}:driver_user:${params.driverUserId}`;
+    if (!this.appliedLedger.has(drvUserKey)) {
+      const drvUser = this.authRepo.users.get(params.driverUserId);
+      if (drvUser) drvUser.totalRides += 1;
+      this.appliedLedger.add(drvUserKey);
+    }
+
+    if (this.failNextDriverProfileIncrement) {
+      this.failNextDriverProfileIncrement = false;
+      throw new AppError(
+        'Transient Profile DB error updating Driver counters.',
+        503,
+        'DATABASE_UNAVAILABLE',
+      );
+    }
+
+    const drvProfileKey = `${params.rideId}:driver_profile:${params.driverId}`;
+    if (!this.appliedLedger.has(drvProfileKey)) {
+      const drv = this.driverRepo.drivers.get(params.driverId);
+      if (drv) {
+        drv.totalRides += 1;
+        drv.totalEarnings += params.finalFare;
+      }
+      this.appliedLedger.add(drvProfileKey);
     }
   }
 }
@@ -933,12 +1040,14 @@ async function startPhase4Server(options?: {
     nowProvider,
   });
 
+  const profileBridge = new TestProfileRideBridge(authRepo, driverRepo);
+
   const rideModule = createRideModule({
     env,
     logger,
     rideRepo,
     rideRedisStore,
-    profileBridge: new TestProfileRideBridge(authRepo, driverRepo),
+    profileBridge,
     driverService: driverModule.driverService,
     authMiddleware: authModule.authMiddleware,
     configOverrides: { nowProvider },
@@ -1053,6 +1162,7 @@ async function startPhase4Server(options?: {
     authRepo,
     driverRepo,
     rideRepo: rideRepo as InMemoryRideRepo,
+    profileBridge,
     redis: redis as InMemoryDispatchRedis,
     loginUser,
     seedOnlineApprovedDriver,
@@ -1674,5 +1784,449 @@ test('cancellation enforces mandatory reason after arrival, emits Admin alerts o
     );
   } finally {
     await srvDbDown.close();
+  }
+});
+
+test('Phase 4.1: H3 implementation produces standard Resolution-8 cells and reference k-ring neighbor counts', () => {
+  const busStandCell = geoToCell(
+    DHARASHIV_BUS_STAND.latitude,
+    DHARASHIV_BUS_STAND.longitude,
+    8,
+  );
+  assert.ok(busStandCell);
+  assert.equal(isValidH3Index(busStandCell), true);
+  assert.equal(getH3Resolution(busStandCell), 8);
+  assert.equal(
+    busStandCell,
+    latLngToCell(DHARASHIV_BUS_STAND.latitude, DHARASHIV_BUS_STAND.longitude, 8),
+  );
+  const center = getH3CellCenter(busStandCell);
+  assert.ok(center);
+  assert.ok(
+    haversineDistanceKm(
+      DHARASHIV_BUS_STAND.latitude,
+      DHARASHIV_BUS_STAND.longitude,
+      center[0],
+      center[1],
+    ) < 0.5,
+  );
+
+  const ring1 = getGridDisk(busStandCell, 1);
+  assert.equal(ring1.length, 7);
+  const ring2 = getGridDisk(busStandCell, 2);
+  assert.equal(ring2.length, 19);
+
+  // Neighboring civil hospital cell falls within k-ring 2..4 of Dharashiv Bus Stand
+  const hospCell = geoToCell(CIVIL_HOSPITAL.latitude, CIVIL_HOSPITAL.longitude, 8);
+  assert.ok(hospCell && isValidH3Index(hospCell));
+  const widerRing = getGridDisk(busStandCell, 3);
+  assert.ok(widerRing.includes(hospCell));
+
+  // Invalid coordinates safely return null / empty
+  assert.equal(geoToCell(95, 76, 8), null);
+  assert.deepEqual(getGridDisk('invalid-h3', 1), []);
+});
+
+test('Phase 4.1: cross-database counter outbox retries partial Profile DB failure safely and prevents duplicate increments', async () => {
+  const srv = await startPhase4Server();
+  try {
+    const custToken = await srv.loginUser('9822100001', 'Outbox Customer');
+    const drv = await srv.seedOnlineApprovedDriver({
+      phone: '9822199001',
+      name: 'Outbox Driver',
+      autoNumber: 'MH-25-OX-1111',
+      lat: 18.1862,
+      lng: 76.042,
+    });
+
+    const createRes = await fetch(`${srv.baseUrl}/api/v1/app/rides`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${custToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pickup: DHARASHIV_BUS_STAND,
+        destination: CIVIL_HOSPITAL,
+        passengerCount: 1,
+        paymentMethod: 'cash',
+      }),
+    });
+    const { ride } = (await createRes.json()) as {
+      ride: { id: string; customerId: string };
+    };
+
+    await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${drv.token}` },
+    });
+    await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/arrived`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${drv.token}` },
+    });
+    const custView = (await (
+      await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      })
+    ).json()) as { ride: { arrivalVerificationCode: string } };
+    await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/verify-arrival-code`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${drv.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ code: custView.ride.arrivalVerificationCode }),
+      },
+    );
+    await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/start`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${drv.token}` },
+    });
+
+    // Inject partial failure: Customer increment succeeds, DriverProfile increment fails
+    srv.profileBridge.failNextDriverProfileIncrement = true;
+    const partialFail = await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/complete`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${drv.token}` },
+      },
+    );
+    assert.equal(partialFail.status, 503);
+    assert.equal(
+      srv.rideRepo.outboxes.get(ride.id)?.status,
+      'failed',
+    );
+
+    const custBeforeRetry = await srv.authRepo.findUserById(ride.customerId);
+    const drvBeforeRetry = await srv.driverRepo.findDriverById(drv.driverId);
+    assert.equal(custBeforeRetry?.totalRides, 1);
+    assert.equal(drvBeforeRetry?.totalRides, 0);
+
+    // Retry completion WITHOUT Idempotency-Key -> finishes DriverProfile increment without double-counting Customer!
+    const retryComplete = await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/complete`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${drv.token}` },
+      },
+    );
+    assert.equal(retryComplete.status, 200);
+    assert.equal(srv.rideRepo.outboxes.get(ride.id)?.status, 'completed');
+
+    // Duplicate retry after completion -> NO additional increment!
+    const dupComplete = await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/complete`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${drv.token}` },
+      },
+    );
+    assert.equal(dupComplete.status, 200);
+
+    const custFinal = await srv.authRepo.findUserById(ride.customerId);
+    const drvFinal = await srv.driverRepo.findDriverById(drv.driverId);
+    assert.equal(custFinal?.totalRides, 1);
+    assert.equal(drvFinal?.totalRides, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Phase 4.1: injected partial acceptance failure rolls back batch lock so another driver can still accept', async () => {
+  const srv = await startPhase4Server();
+  try {
+    const custToken = await srv.loginUser('9822100002', 'Accept Recovery Cust');
+    const drv1 = await srv.seedOnlineApprovedDriver({
+      phone: '9822199002',
+      name: 'Driver Fail First',
+      autoNumber: 'MH-25-AF-1001',
+      lat: 18.1862,
+      lng: 76.042,
+    });
+    const drv2 = await srv.seedOnlineApprovedDriver({
+      phone: '9822199003',
+      name: 'Driver Recovery Second',
+      autoNumber: 'MH-25-AF-1002',
+      lat: 18.1865,
+      lng: 76.042,
+    });
+
+    const createRes = await fetch(`${srv.baseUrl}/api/v1/app/rides`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${custToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pickup: DHARASHIV_BUS_STAND,
+        destination: CIVIL_HOSPITAL,
+        passengerCount: 1,
+        paymentMethod: 'cash',
+      }),
+    });
+    const { ride } = (await createRes.json()) as { ride: { id: string } };
+
+    // Inject failure after batch lock during drv1's accept attempt
+    srv.rideRepo.failNextAcceptRideUpdate = true;
+    const failedAccept = await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/accept`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${drv1.token}` },
+      },
+    );
+    assert.equal(failedAccept.status, 503);
+
+    // Batch must be restored to active and drv2 must still be able to accept cleanly!
+    const recoveryAccept = await fetch(
+      `${srv.baseUrl}/api/v1/app/rides/${ride.id}/accept`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${drv2.token}` },
+      },
+    );
+    assert.equal(recoveryAccept.status, 200);
+    const body = (await recoveryAccept.json()) as { ride: { driverId: string } };
+    assert.equal(body.ride.driverId, drv2.driverId);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Phase 4.1: concurrent dispatch expiry polling prevents duplicate batches, and concurrent arrival code verification allows only one success', async () => {
+  const srv = await startPhase4Server();
+  try {
+    const custToken = await srv.loginUser('9822100003', 'Concurrent Cust');
+    const drivers = [];
+    for (let i = 0; i < 6; i++) {
+      drivers.push(
+        await srv.seedOnlineApprovedDriver({
+          phone: `982217700${i}`,
+          name: `Poll Driver ${i}`,
+          autoNumber: `MH-25-PL-200${i}`,
+          lat: 18.1861 + i * 0.0004,
+          lng: 76.0419,
+        }),
+      );
+    }
+
+    const createRes = await fetch(`${srv.baseUrl}/api/v1/app/rides`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${custToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pickup: DHARASHIV_BUS_STAND,
+        destination: CIVIL_HOSPITAL,
+        passengerCount: 1,
+        paymentMethod: 'cash',
+      }),
+    });
+    const { ride } = (await createRes.json()) as { ride: { id: string } };
+
+    // Expire Batch 1 and trigger simultaneous polls across Customer and multiple Drivers
+    srv.redis.nowOffsetMs += 16_000;
+    for (const idx of [4, 5]) {
+      await fetch(`${srv.baseUrl}/api/v1/app/drivers/me/location`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${drivers[idx].token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ latitude: 18.1877, longitude: 76.0419 }),
+      });
+    }
+
+    await Promise.all([
+      fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      }),
+      fetch(`${srv.baseUrl}/api/v1/app/drivers/me/ride-requests`, {
+        headers: { Authorization: `Bearer ${drivers[0].token}` },
+      }),
+      fetch(`${srv.baseUrl}/api/v1/app/drivers/me/ride-requests`, {
+        headers: { Authorization: `Bearer ${drivers[1].token}` },
+      }),
+    ]);
+
+    const rideBatches = Array.from(srv.rideRepo.batches.values()).filter(
+      (b) => b.rideId === ride.id,
+    );
+    assert.equal(rideBatches.length, 2);
+    const activeBatches = rideBatches.filter((b) => b.status === 'active');
+    assert.equal(activeBatches.length, 1);
+    assert.equal(activeBatches[0].batchNumber, 2);
+
+    // Winner accepts -> arrives -> simultaneous valid arrival code verification allows ONLY ONE 200
+    await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${drivers[4].token}` },
+    });
+    await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/arrived`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${drivers[4].token}` },
+    });
+
+    const custView = (await (
+      await fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      })
+    ).json()) as { ride: { arrivalVerificationCode: string } };
+
+    const [ver1, ver2] = await Promise.all([
+      fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/verify-arrival-code`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${drivers[4].token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ code: custView.ride.arrivalVerificationCode }),
+      }),
+      fetch(`${srv.baseUrl}/api/v1/app/rides/${ride.id}/verify-arrival-code`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${drivers[4].token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ code: custView.ride.arrivalVerificationCode }),
+      }),
+    ]);
+
+    const verStatuses = [ver1.status, ver2.status].sort((a, b) => a - b);
+    assert.deepEqual(verStatuses, [200, 409]);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Phase 4.1: Redis failure during ride creation rolls back orphan rides cleanly', async () => {
+  const env = createPhase4TestEnv();
+  const logger = createLogger('silent');
+  const authRepo = new Phase4AuthRepo();
+  const driverRepo = new Phase4DriverRepo(authRepo);
+  const rideRepo = new InMemoryRideRepo();
+  const liveRedis = new InMemoryDispatchRedis();
+  let redisHandle: InMemoryDispatchRedis | null = liveRedis;
+  const sms = new CapturingSms();
+
+  const otpStore = new RedisOtpStore({
+    getRedisClient: () => liveRedis,
+    logger,
+  });
+  const authModule = createAuthModule({
+    env,
+    logger,
+    authRepo,
+    otpStore,
+    smsGateway: sms,
+  });
+  const driverModule = createDriverModule({
+    env,
+    logger,
+    driverRepo,
+    authRepo,
+    authMiddleware: authModule.authMiddleware,
+    otpStore,
+  });
+  const rideRedisStore = new RideRedisStore({
+    getRedisClient: () => redisHandle,
+    logger,
+  });
+  const rideModule = createRideModule({
+    env,
+    logger,
+    rideRepo,
+    rideRedisStore,
+    profileBridge: new TestProfileRideBridge(authRepo, driverRepo),
+    driverService: driverModule.driverService,
+    authMiddleware: authModule.authMiddleware,
+  });
+  const app = createApp({
+    env,
+    logger,
+    healthDependencyProvider: healthDeps,
+    authModule,
+    driverModule,
+    rideModule,
+  });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    await fetch(`http://127.0.0.1:${port}/api/v1/app/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9822100088' }),
+    });
+    const vJson = (await (
+      await fetch(`http://127.0.0.1:${port}/api/v1/app/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '9822100088', otp: sms.lastOtp }),
+      })
+    ).json()) as { verifiedPhoneToken: string };
+    const rJson = (await (
+      await fetch(`http://127.0.0.1:${port}/api/v1/app/auth/customer/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verifiedPhoneToken: vJson.verifiedPhoneToken,
+          name: 'Redis Recovery User',
+          language: 'en',
+        }),
+      })
+    ).json()) as { accessToken: string };
+
+    // Simulate sudden Redis outage during ride creation
+    redisHandle = null;
+    const failedCreate = await fetch(`http://127.0.0.1:${port}/api/v1/app/rides`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${rJson.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pickup: DHARASHIV_BUS_STAND,
+        destination: CIVIL_HOSPITAL,
+        passengerCount: 1,
+        paymentMethod: 'cash',
+      }),
+    });
+    assert.equal(failedCreate.status, 503);
+    assert.equal(
+      ((await failedCreate.json()) as { code: string }).code,
+      'REDIS_UNAVAILABLE',
+    );
+    // Zero orphan searching ride left behind!
+    assert.equal(rideRepo.rides.size, 0);
+
+    // Recover Redis -> customer can immediately book cleanly
+    redisHandle = liveRedis;
+    const recoveredCreate = await fetch(
+      `http://127.0.0.1:${port}/api/v1/app/rides`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rJson.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          pickup: DHARASHIV_BUS_STAND,
+          destination: CIVIL_HOSPITAL,
+          passengerCount: 1,
+          paymentMethod: 'cash',
+        }),
+      },
+    );
+    assert.equal(recoveredCreate.status, 201);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((e) => (e ? reject(e) : resolve())),
+    );
   }
 });

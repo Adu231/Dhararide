@@ -410,12 +410,32 @@ export class RideRedisStore {
     ttlSeconds: number,
   ): Promise<void> {
     const client = this.requireClient();
+    const boundedTtl = Math.max(1, Math.ceil(ttlSeconds));
     try {
       await client.set(`ride:arrival:${rideId}`, JSON.stringify(record), {
-        ex: Math.max(1, Math.ceil(ttlSeconds)),
+        ex: boundedTtl,
       });
+      await client.del(`ride:arrival_attempts:${rideId}`);
     } catch (error) {
       this.handleError('saveArrivalCode', error);
+    }
+  }
+
+  public async incrementArrivalAttempt(
+    rideId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    const client = this.requireClient();
+    const key = `ride:arrival_attempts:${rideId}`;
+    try {
+      const count = await client.incr(key);
+      const ttl = await client.ttl(key);
+      if (count === 1 || ttl < 0) {
+        await client.expire(key, Math.max(1, Math.ceil(ttlSeconds)));
+      }
+      return count;
+    } catch (error) {
+      this.handleError('incrementArrivalAttempt', error);
     }
   }
 
@@ -436,7 +456,10 @@ export class RideRedisStore {
   public async deleteArrivalCode(rideId: string): Promise<void> {
     const client = this.requireClient();
     try {
-      await client.del(`ride:arrival:${rideId}`);
+      await client.del(
+        `ride:arrival:${rideId}`,
+        `ride:arrival_attempts:${rideId}`,
+      );
     } catch (error) {
       this.handleError('deleteArrivalCode', error);
     }
