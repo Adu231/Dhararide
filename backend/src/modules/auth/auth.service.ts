@@ -388,7 +388,7 @@ export class AuthService {
     const payload = this.jwtService.verifyRefreshToken(params.refreshToken);
     const session = await this.authRepo.findSessionByFamilyId(payload.fid);
 
-    if (!session || session.userId !== payload.sub) {
+    if (!session || session.userId !== payload.sub || session.id !== payload.sid) {
       throw new AppError('Refresh session is invalid.', 401, 'REFRESH_TOKEN_INVALID');
     }
 
@@ -467,11 +467,32 @@ export class AuthService {
       stepUpAt: session.stepUpAt,
     });
 
-    await this.authRepo.rotateSessionToken(
-      session.id,
-      sha256Hex(rotated.refreshJti),
-      new Date(rotated.refreshExpiresAt),
-    );
+    const swapped = await this.authRepo.rotateSessionTokenIfMatch({
+      sessionId: session.id,
+      expectedTokenIdHash: presentedHash,
+      nextTokenIdHash: sha256Hex(rotated.refreshJti),
+      nextExpiresAt: new Date(rotated.refreshExpiresAt),
+    });
+
+    if (!swapped) {
+      await this.authRepo.markSessionCompromised(
+        session.familyId,
+        'refresh_token_concurrent_or_stale_replay',
+      );
+      this.logger.warn(
+        'Concurrent or replayed refresh rotation rejected; session family revoked',
+        {
+          userId: session.userId,
+          sessionId: session.id,
+          familyId: session.familyId,
+        },
+      );
+      throw new AppError(
+        'Security alert: refresh token reuse detected. Please sign in again.',
+        401,
+        'REFRESH_TOKEN_REUSE_DETECTED',
+      );
+    }
 
     return {
       accessToken: rotated.accessToken,

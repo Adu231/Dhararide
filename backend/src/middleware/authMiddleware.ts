@@ -95,6 +95,7 @@ export function createAuthMiddleware(options: {
     }
 
     if (user.isSuspended) {
+      await authRepo.revokeAllUserSessions(user.id, 'account_suspended');
       throw new AppError(
         'This account has been suspended.',
         403,
@@ -216,14 +217,10 @@ export function createAuthMiddleware(options: {
     }
     const headerFingerprint = req.header('x-device-fingerprint');
     const requestDeviceHash = hashDeviceFingerprint(headerFingerprint);
-    if (
-      req.auth.deviceHash &&
-      requestDeviceHash &&
-      req.auth.deviceHash !== requestDeviceHash
-    ) {
+    if (req.auth.deviceHash && requestDeviceHash !== req.auth.deviceHash) {
       next(
         new AppError(
-          'New device detected. Complete 2FA step-up verification before performing this action.',
+          'Device mismatch detected. Complete 2FA step-up verification before performing this action.',
           403,
           'STEP_UP_2FA_REQUIRED',
         ),

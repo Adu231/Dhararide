@@ -63,7 +63,7 @@ export function createAuthModule(options: {
 
   const authController = new AuthController({
     authService,
-    secureCookies: options.env.nodeEnv === 'production',
+    secureCookies: options.env.nodeEnv === 'production' || Boolean(options.env.cookieSecure),
     accessTokenTtlSeconds: options.env.accessTokenTtlSeconds,
   });
 

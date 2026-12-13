@@ -13,6 +13,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
     "test": "tsx --test tests/foundation.test.ts tests/auth.test.ts"
   },
   "dependencies": {

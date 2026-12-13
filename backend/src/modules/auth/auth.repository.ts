@@ -41,11 +41,12 @@ export interface AuthRepository {
   createSession(input: CreateSessionInput): Promise<AuthSessionRecord>;
   findSessionById(sessionId: string): Promise<AuthSessionRecord | null>;
   findSessionByFamilyId(familyId: string): Promise<AuthSessionRecord | null>;
-  rotateSessionToken(
-    sessionId: string,
-    nextTokenIdHash: string,
-    nextExpiresAt: Date,
-  ): Promise<void>;
+  rotateSessionTokenIfMatch(params: {
+    sessionId: string;
+    expectedTokenIdHash: string;
+    nextTokenIdHash: string;
+    nextExpiresAt: Date;
+  }): Promise<boolean>;
   markSessionCompromised(familyId: string, reason: string): Promise<void>;
   revokeSessionById(sessionId: string, reason: string): Promise<void>;
   revokeAllUserSessions(userId: string, reason: string): Promise<void>;
@@ -265,25 +266,32 @@ export class MongooseAuthRepository implements AuthRepository {
     return doc ? mapSessionDoc(doc) : null;
   }
 
-  public async rotateSessionToken(
-    sessionId: string,
-    nextTokenIdHash: string,
-    nextExpiresAt: Date,
-  ): Promise<void> {
-    if (!Types.ObjectId.isValid(sessionId)) {
-      return;
+  public async rotateSessionTokenIfMatch(params: {
+    sessionId: string;
+    expectedTokenIdHash: string;
+    nextTokenIdHash: string;
+    nextExpiresAt: Date;
+  }): Promise<boolean> {
+    if (!Types.ObjectId.isValid(params.sessionId)) {
+      return false;
     }
     const { AuthSession } = this.getModels();
-    await AuthSession.updateOne(
-      { _id: sessionId, status: 'active' },
+    const result = await AuthSession.updateOne(
+      {
+        _id: params.sessionId,
+        status: 'active',
+        currentTokenIdHash: params.expectedTokenIdHash,
+        expiresAt: { $gt: new Date() },
+      },
       {
         $set: {
-          currentTokenIdHash: nextTokenIdHash,
-          expiresAt: nextExpiresAt,
+          currentTokenIdHash: params.nextTokenIdHash,
+          expiresAt: params.nextExpiresAt,
           lastRotatedAt: new Date(),
         },
       },
     ).exec();
+    return result.modifiedCount === 1;
   }
 
   public async markSessionCompromised(

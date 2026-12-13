@@ -26,6 +26,7 @@ export interface EnvConfig {
   otpMaxAttempts: number;
   adminStepUpTtlSeconds: number;
   smsGatewayEnabled: boolean;
+  cookieSecure?: boolean;
 }
 
 export interface ParseEnvOptions {
@@ -121,6 +122,13 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value?.trim().toLowerCase() === 'true'),
+  COOKIE_SECURE: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined || value.trim() === '') return undefined;
+      return value.trim().toLowerCase() === 'true';
+    }),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -174,6 +182,23 @@ export function parseEnvConfig(
     );
   }
 
+  const secrets = [
+    data.JWT_ACCESS_SECRET,
+    data.JWT_REFRESH_SECRET,
+    data.OTP_HASH_SECRET,
+  ].filter((s): s is string => Boolean(s));
+  if (new Set(secrets).size !== secrets.length) {
+    throw new Error(
+      'Invalid environment configuration: JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, and OTP_HASH_SECRET must be distinct values',
+    );
+  }
+
+  if (data.NODE_ENV === 'production' && data.COOKIE_SECURE === false) {
+    throw new Error(
+      'Invalid environment configuration: COOKIE_SECURE cannot be disabled in production',
+    );
+  }
+
   const requireInfra = options.requireInfrastructure ?? data.NODE_ENV === 'production';
   if (requireInfra) {
     const missing: string[] = [];
@@ -217,6 +242,7 @@ export function parseEnvConfig(
     otpMaxAttempts: data.OTP_MAX_ATTEMPTS,
     adminStepUpTtlSeconds: data.ADMIN_STEP_UP_TTL_SECONDS,
     smsGatewayEnabled: data.SMS_GATEWAY_ENABLED,
+    cookieSecure: data.NODE_ENV === 'production' ? true : (data.COOKIE_SECURE ?? false),
   };
 }
 

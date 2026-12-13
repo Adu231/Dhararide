@@ -46,6 +46,15 @@ export interface JwtServiceOptions {
 }
 
 const ISSUER = 'dharride-api';
+const AUDIENCES = {
+  access: 'dharride-app-access',
+  refresh: 'dharride-app-refresh',
+  verifiedPhone: 'dharride-verified-phone',
+  adminChallenge: 'dharride-admin-challenge',
+} as const;
+
+const VALID_ROLES = new Set<UserRole>(['customer', 'driver', 'admin']);
+const VALID_AUTH_METHODS = new Set<AuthMethod>(['otp', 'pwd']);
 
 export class JwtService {
   private readonly accessSecret?: string;
@@ -123,12 +132,14 @@ export class JwtService {
     const accessToken = jwt.sign(accessPayload, accessSecret, {
       expiresIn: this.accessTtlSeconds,
       issuer: ISSUER,
+      audience: AUDIENCES.access,
       algorithm: 'HS256',
     });
 
     const refreshToken = jwt.sign(refreshPayload, refreshSecret, {
       expiresIn: this.refreshTtlSeconds,
       issuer: ISSUER,
+      audience: AUDIENCES.refresh,
       algorithm: 'HS256',
     });
 
@@ -145,13 +156,25 @@ export class JwtService {
 
   public verifyAccessToken(token: string): AccessTokenPayload {
     const secret = this.requireAccessSecret();
-    const decoded = this.verifyJwt(token, secret, 'UNAUTHORIZED');
+    const decoded = this.verifyJwt(
+      token,
+      secret,
+      AUDIENCES.access,
+      'UNAUTHORIZED',
+    );
     if (
       decoded.typ !== 'access' ||
       typeof decoded.sub !== 'string' ||
       typeof decoded.sid !== 'string' ||
       typeof decoded.fid !== 'string' ||
-      typeof decoded.role !== 'string'
+      typeof decoded.jti !== 'string' ||
+      typeof decoded.role !== 'string' ||
+      !VALID_ROLES.has(decoded.role as UserRole) ||
+      !Array.isArray(decoded.amr) ||
+      decoded.amr.length === 0 ||
+      !decoded.amr.every(
+        (m) => typeof m === 'string' && VALID_AUTH_METHODS.has(m as AuthMethod),
+      )
     ) {
       throw new AppError('Invalid access token.', 401, 'UNAUTHORIZED');
     }
@@ -160,7 +183,12 @@ export class JwtService {
 
   public verifyRefreshToken(token: string): RefreshTokenPayload {
     const secret = this.requireRefreshSecret();
-    const decoded = this.verifyJwt(token, secret, 'REFRESH_TOKEN_INVALID');
+    const decoded = this.verifyJwt(
+      token,
+      secret,
+      AUDIENCES.refresh,
+      'REFRESH_TOKEN_INVALID',
+    );
     if (
       decoded.typ !== 'refresh' ||
       typeof decoded.sub !== 'string' ||
@@ -183,14 +211,24 @@ export class JwtService {
     return jwt.sign(payload, secret, {
       expiresIn: 600,
       issuer: ISSUER,
+      audience: AUDIENCES.verifiedPhone,
       algorithm: 'HS256',
     });
   }
 
   public verifyVerifiedPhoneToken(token: string): VerifiedPhoneTokenPayload {
     const secret = this.requireAccessSecret();
-    const decoded = this.verifyJwt(token, secret, 'VERIFIED_PHONE_TOKEN_INVALID');
-    if (decoded.typ !== 'verified_phone' || typeof decoded.phone !== 'string') {
+    const decoded = this.verifyJwt(
+      token,
+      secret,
+      AUDIENCES.verifiedPhone,
+      'VERIFIED_PHONE_TOKEN_INVALID',
+    );
+    if (
+      decoded.typ !== 'verified_phone' ||
+      typeof decoded.phone !== 'string' ||
+      typeof decoded.jti !== 'string'
+    ) {
       throw new AppError(
         'Phone verification token is invalid or expired.',
         401,
@@ -220,13 +258,19 @@ export class JwtService {
     return jwt.sign(payload, secret, {
       expiresIn: params.ttlSeconds,
       issuer: ISSUER,
+      audience: AUDIENCES.adminChallenge,
       algorithm: 'HS256',
     });
   }
 
   public verifyAdminChallengeToken(token: string): AdminChallengeTokenPayload {
     const secret = this.requireAccessSecret();
-    const decoded = this.verifyJwt(token, secret, 'CHALLENGE_TOKEN_INVALID');
+    const decoded = this.verifyJwt(
+      token,
+      secret,
+      AUDIENCES.adminChallenge,
+      'CHALLENGE_TOKEN_INVALID',
+    );
     if (
       decoded.typ !== 'admin_2fa_challenge' ||
       typeof decoded.sub !== 'string' ||
@@ -245,11 +289,13 @@ export class JwtService {
   private verifyJwt(
     token: string,
     secret: string,
+    audience: string,
     errorCode: string,
   ): JwtPayload {
     try {
       const verified = jwt.verify(token, secret, {
         issuer: ISSUER,
+        audience,
         algorithms: ['HS256'],
       });
       if (typeof verified === 'string' || !verified) {

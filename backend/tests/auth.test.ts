@@ -3,10 +3,15 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { type AddressInfo } from 'node:net';
 import test from 'node:test';
+import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app';
-import { type EnvConfig } from '../src/config/env';
+import { parseEnvConfig, type EnvConfig } from '../src/config/env';
 import { createLogger } from '../src/logs/logger';
 import { createAuthModule } from '../src/modules/auth';
+import {
+  type AdminBootstrapRepository,
+  bootstrapInitialAdmin,
+} from '../src/modules/auth/adminBootstrap';
 import {
   type AuthRepository,
   type CreateSessionInput,
@@ -209,17 +214,25 @@ class InMemoryAuthRepository implements AuthRepository {
     return null;
   }
 
-  public async rotateSessionToken(
-    sessionId: string,
-    nextTokenIdHash: string,
-    nextExpiresAt: Date,
-  ): Promise<void> {
-    const session = this.sessions.get(sessionId);
-    if (session && session.status === 'active') {
-      session.currentTokenIdHash = nextTokenIdHash;
-      session.expiresAt = nextExpiresAt;
-      session.lastRotatedAt = new Date();
+  public async rotateSessionTokenIfMatch(params: {
+    sessionId: string;
+    expectedTokenIdHash: string;
+    nextTokenIdHash: string;
+    nextExpiresAt: Date;
+  }): Promise<boolean> {
+    const session = this.sessions.get(params.sessionId);
+    if (
+      !session ||
+      session.status !== 'active' ||
+      session.currentTokenIdHash !== params.expectedTokenIdHash ||
+      session.expiresAt.getTime() <= Date.now()
+    ) {
+      return false;
     }
+    session.currentTokenIdHash = params.nextTokenIdHash;
+    session.expiresAt = params.nextExpiresAt;
+    session.lastRotatedAt = new Date();
+    return true;
   }
 
   public async markSessionCompromised(
@@ -1071,6 +1084,424 @@ test('Profile DB unavailability fails safely with 503 DATABASE_UNAVAILABLE witho
       ((await res.json()) as { code: string }).code,
       'DATABASE_UNAVAILABLE',
     );
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Admin bootstrap creates initial admin with scrypt hash once and blocks duplicate or weak attempts', async () => {
+  const authRepo = new InMemoryAuthRepository();
+  const createdHashes: string[] = [];
+
+  const bootstrapRepo: AdminBootstrapRepository = {
+    async hasExistingAdmin() {
+      return Array.from(authRepo.users.values()).some((u) => u.role === 'admin');
+    },
+    async findConflictByPhoneOrEmail(phone, email) {
+      return Array.from(authRepo.users.values()).some(
+        (u) => u.phone === phone || (email && u.email === email),
+      );
+    },
+    async createInitialAdmin(params) {
+      createdHashes.push(params.passwordHash);
+      const created: InternalAuthUser = {
+        id: 'adm_boot_1',
+        name: params.name,
+        phone: params.phone,
+        email: params.email,
+        role: 'admin',
+        language: 'en',
+        isSuspended: false,
+        totalRides: 0,
+        passwordHash: params.passwordHash,
+        knownDeviceHashes: [],
+        createdAt: new Date().toISOString(),
+      };
+      authRepo.seedUser(created);
+      return {
+        id: created.id,
+        name: created.name,
+        phone: created.phone,
+        email: created.email,
+        role: created.role,
+        language: created.language,
+        isSuspended: created.isSuspended,
+        totalRides: created.totalRides,
+        createdAt: created.createdAt,
+      };
+    },
+  };
+
+  // Weak password rejected before DB creation
+  await assert.rejects(
+    () =>
+      bootstrapInitialAdmin(
+        {
+          name: 'Admin',
+          phone: '9999900000',
+          email: 'admin@dharride.test',
+          password: 'weak',
+        },
+        bootstrapRepo,
+      ),
+    (err: { code?: string }) => err.code === 'VALIDATION_ERROR',
+  );
+
+  const created = await bootstrapInitialAdmin(
+    {
+      name: 'Primary Admin',
+      phone: '+91 9999900000',
+      email: 'admin@dharride.test',
+      password: 'Strong@Admin#2026',
+    },
+    bootstrapRepo,
+  );
+  assert.equal(created.role, 'admin');
+  assert.equal(created.phone, '9999900000');
+  assert.equal(createdHashes.length, 1);
+  assert.ok(createdHashes[0].startsWith('scrypt:'));
+  assert.equal(createdHashes[0].includes('Strong@Admin#2026'), false);
+
+  // Second run must be permanently blocked
+  await assert.rejects(
+    () =>
+      bootstrapInitialAdmin(
+        {
+          name: 'Second Rogue Admin',
+          phone: '9888800000',
+          email: 'rogue@dharride.test',
+          password: 'AnotherStrong@2026',
+        },
+        bootstrapRepo,
+      ),
+    (err: { code?: string }) => err.code === 'ADMIN_ALREADY_BOOTSTRAPPED',
+  );
+
+  // No public admin signup HTTP route exists
+  const srv = await startAuthTestServer({ authRepo });
+  try {
+    const pubSignup = await fetch(`${srv.baseUrl}/api/v1/admin/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9888800000', password: 'Strong@Admin#2026' }),
+    });
+    assert.equal(pubSignup.status, 404);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('concurrent refresh token requests allow only one winner and revoke the compromised family', async () => {
+  const sms = new CapturingSmsGateway();
+  const repo = new InMemoryAuthRepository();
+  repo.seedUser({
+    id: 'cust_race',
+    name: 'Race Customer',
+    phone: '9812345678',
+    role: 'customer',
+    language: 'en',
+    isSuspended: false,
+    totalRides: 0,
+    knownDeviceHashes: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  const srv = await startAuthTestServer({ authRepo: repo, smsGateway: sms });
+
+  try {
+    await fetch(`${srv.baseUrl}/api/v1/app/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9812345678' }),
+    });
+    const verifyRes = await fetch(`${srv.baseUrl}/api/v1/app/auth/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9812345678', otp: sms.lastOtp }),
+    });
+    const loginBody = (await verifyRes.json()) as {
+      accessToken: string;
+      refreshToken: string;
+    };
+
+    const [resA, resB] = await Promise.all([
+      fetch(`${srv.baseUrl}/api/v1/app/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: loginBody.refreshToken }),
+      }),
+      fetch(`${srv.baseUrl}/api/v1/app/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: loginBody.refreshToken }),
+      }),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 401]);
+
+    const loserRes = resA.status === 401 ? resA : resB;
+    const loserBody = (await loserRes.json()) as { code: string };
+    assert.equal(loserBody.code, 'REFRESH_TOKEN_REUSE_DETECTED');
+
+    // Family was marked compromised, so even the winning rotated refresh token is now revoked
+    const winnerRes = resA.status === 200 ? resA : resB;
+    const winnerBody = (await winnerRes.json()) as {
+      accessToken: string;
+      refreshToken: string;
+    };
+    const followUpRefresh = await fetch(`${srv.baseUrl}/api/v1/app/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: winnerBody.refreshToken }),
+    });
+    assert.equal(followUpRefresh.status, 401);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('JWT verification rejects alg=none, wrong alg/signature, bad issuer/audience, expiry, and token type confusion', async () => {
+  const jwtService = new JwtService({
+    jwtAccessSecret: TEST_ACCESS_SECRET,
+    jwtRefreshSecret: TEST_REFRESH_SECRET,
+    accessTokenTtlSeconds: 900,
+    refreshTokenTtlSeconds: 3600,
+  });
+
+  const pair = jwtService.issueSessionTokens({
+    userId: 'usr_jwt_1',
+    role: 'customer',
+    sessionId: 'sess_1',
+    familyId: 'fam_1',
+    amr: ['otp'],
+  });
+
+  // Token type swap: refresh token cannot pass access verification & vice versa
+  assert.throws(
+    () => jwtService.verifyAccessToken(pair.refreshToken),
+    (err: { code?: string }) => err.code === 'UNAUTHORIZED',
+  );
+  assert.throws(
+    () => jwtService.verifyRefreshToken(pair.accessToken),
+    (err: { code?: string }) => err.code === 'REFRESH_TOKEN_INVALID',
+  );
+
+  // Unsigned alg:none token rejected
+  const headerNone = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString(
+    'base64url',
+  );
+  const payloadFake = Buffer.from(
+    JSON.stringify({
+      sub: 'usr_jwt_1',
+      role: 'admin',
+      sid: 'sess_1',
+      fid: 'fam_1',
+      jti: 'j1',
+      amr: ['pwd', 'otp'],
+      typ: 'access',
+      iss: 'dharride-api',
+      aud: 'dharride-app-access',
+    }),
+  ).toString('base64url');
+  assert.throws(
+    () => jwtService.verifyAccessToken(`${headerNone}.${payloadFake}.`),
+    (err: { code?: string }) => err.code === 'UNAUTHORIZED',
+  );
+
+  // Wrong algorithm (HS384) signed with the same secret rejected
+  const wrongAlg = jwt.sign(
+    {
+      sub: 'usr_jwt_1',
+      role: 'customer',
+      sid: 'sess_1',
+      fid: 'fam_1',
+      jti: 'j1',
+      amr: ['otp'],
+      typ: 'access',
+    },
+    TEST_ACCESS_SECRET,
+    {
+      algorithm: 'HS384',
+      issuer: 'dharride-api',
+      audience: 'dharride-app-access',
+      expiresIn: 300,
+    },
+  );
+  assert.throws(
+    () => jwtService.verifyAccessToken(wrongAlg),
+    (err: { code?: string }) => err.code === 'UNAUTHORIZED',
+  );
+
+  // Wrong audience rejected
+  const wrongAud = jwt.sign(
+    {
+      sub: 'usr_jwt_1',
+      role: 'customer',
+      sid: 'sess_1',
+      fid: 'fam_1',
+      jti: 'j1',
+      amr: ['otp'],
+      typ: 'access',
+    },
+    TEST_ACCESS_SECRET,
+    {
+      algorithm: 'HS256',
+      issuer: 'dharride-api',
+      audience: 'wrong-audience',
+      expiresIn: 300,
+    },
+  );
+  assert.throws(
+    () => jwtService.verifyAccessToken(wrongAud),
+    (err: { code?: string }) => err.code === 'UNAUTHORIZED',
+  );
+
+  // Expired access token rejected
+  const expired = jwt.sign(
+    {
+      sub: 'usr_jwt_1',
+      role: 'customer',
+      sid: 'sess_1',
+      fid: 'fam_1',
+      jti: 'j1',
+      amr: ['otp'],
+      typ: 'access',
+    },
+    TEST_ACCESS_SECRET,
+    {
+      algorithm: 'HS256',
+      issuer: 'dharride-api',
+      audience: 'dharride-app-access',
+      expiresIn: -10,
+    },
+  );
+  assert.throws(
+    () => jwtService.verifyAccessToken(expired),
+    (err: { code?: string }) => err.code === 'UNAUTHORIZED',
+  );
+});
+
+test('suspended Admin mid-session is blocked, device-header stripping fails step-up, and cookies enforce Secure + HttpOnly in production', async () => {
+  const sms = new CapturingSmsGateway();
+  const repo = new InMemoryAuthRepository();
+  repo.seedUser({
+    id: 'adm_prod',
+    name: 'Prod Admin',
+    phone: '9999900001',
+    email: 'prodadmin@dharride.test',
+    role: 'admin',
+    language: 'en',
+    isSuspended: false,
+    totalRides: 0,
+    passwordHash: await hashPassword('ProdAdmin!2026#'),
+    knownDeviceHashes: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  // Env config enforces distinct secrets and Secure cookie in production
+  assert.throws(
+    () =>
+      parseEnvConfig({
+        NODE_ENV: 'production',
+        PROFILE_MONGODB_URI: 'mongodb://localhost/p',
+        RIDE_MONGODB_URI: 'mongodb://localhost/r',
+        UPSTASH_REDIS_REST_URL: 'https://test.upstash.io',
+        UPSTASH_REDIS_REST_TOKEN: 'token-abc',
+        CORS_ALLOWED_ORIGINS: 'https://admin.dharride.test',
+        JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+        JWT_REFRESH_SECRET: TEST_ACCESS_SECRET,
+        OTP_HASH_SECRET: TEST_OTP_SECRET,
+      }),
+    /must be distinct/,
+  );
+
+  assert.throws(
+    () =>
+      parseEnvConfig({
+        NODE_ENV: 'production',
+        COOKIE_SECURE: 'false',
+        PROFILE_MONGODB_URI: 'mongodb://localhost/p',
+        RIDE_MONGODB_URI: 'mongodb://localhost/r',
+        UPSTASH_REDIS_REST_URL: 'https://test.upstash.io',
+        UPSTASH_REDIS_REST_TOKEN: 'token-abc',
+        CORS_ALLOWED_ORIGINS: 'https://admin.dharride.test',
+        JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+        JWT_REFRESH_SECRET: TEST_REFRESH_SECRET,
+        OTP_HASH_SECRET: TEST_OTP_SECRET,
+      }),
+    /COOKIE_SECURE cannot be disabled in production/,
+  );
+
+  const srv = await startAuthTestServer({
+    authRepo: repo,
+    smsGateway: sms,
+    envOverrides: { cookieSecure: true },
+  });
+
+  try {
+    const step1 = await fetch(`${srv.baseUrl}/api/admin/auth/login-step1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'prodadmin@dharride.test',
+        password: 'ProdAdmin!2026#',
+        deviceFingerprint: 'bound-laptop-fp',
+      }),
+    });
+    const { challengeToken } = (await step1.json()) as { challengeToken: string };
+
+    const step2 = await fetch(`${srv.baseUrl}/api/admin/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        challengeToken,
+        otp: sms.lastOtp,
+        deviceFingerprint: 'bound-laptop-fp',
+      }),
+    });
+    assert.equal(step2.status, 200);
+    const setCookie = step2.headers.get('set-cookie') ?? '';
+    assert.ok(setCookie.includes('HttpOnly'));
+    assert.ok(setCookie.includes('Secure'));
+    assert.ok(setCookie.includes('SameSite=Strict'));
+
+    const { token } = (await step2.json()) as { token: string };
+
+    // Stripping X-Device-Fingerprint header on device-bound sensitive action fails step-up check
+    const strippedFp = await fetch(`${srv.baseUrl}/api/admin/auth/logout-all`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(strippedFp.status, 403);
+    assert.equal(
+      ((await strippedFp.json()) as { code: string }).code,
+      'STEP_UP_2FA_REQUIRED',
+    );
+
+    // Suspending the Admin immediately invalidates active tokens and clears access
+    const adminUser = repo.users.get('adm_prod')!;
+    adminUser.isSuspended = true;
+
+    const meWhileSuspended = await fetch(`${srv.baseUrl}/api/admin/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(meWhileSuspended.status, 403);
+    assert.equal(
+      ((await meWhileSuspended.json()) as { code: string }).code,
+      'ACCOUNT_SUSPENDED',
+    );
+
+    // Logout clears Admin cookie with Secure + HttpOnly + SameSite=Strict
+    const logoutRes = await fetch(`${srv.baseUrl}/api/admin/auth/logout`, {
+      method: 'POST',
+    });
+    assert.equal(logoutRes.status, 200);
+    const clearCookieHeader = logoutRes.headers.get('set-cookie') ?? '';
+    assert.ok(clearCookieHeader.includes('dharride_admin_token=;'));
+    assert.ok(clearCookieHeader.includes('HttpOnly'));
+    assert.ok(clearCookieHeader.includes('Secure'));
+    assert.ok(clearCookieHeader.includes('SameSite=Strict'));
   } finally {
     await srv.close();
   }
