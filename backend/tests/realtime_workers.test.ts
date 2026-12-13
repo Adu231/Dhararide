@@ -1109,10 +1109,19 @@ async function createPhase5Harness() {
         transports: ['websocket'],
         forceNew: true,
         reconnection: false,
+        timeout: 3000,
         auth: token ? { token } : undefined,
       });
-      client.once('connect', () => resolve(client));
+      const timer = setTimeout(() => {
+        client.close();
+        reject(new Error(`Socket connect timed out to ${socketUrl}`));
+      }, 3000);
+      client.once('connect', () => {
+        clearTimeout(timer);
+        resolve(client);
+      });
       client.once('connect_error', (err) => {
+        clearTimeout(timer);
         client.close();
         reject(err);
       });
@@ -1124,8 +1133,11 @@ async function createPhase5Harness() {
       c.removeAllListeners();
       c.close();
     }
+    httpServer.closeAllConnections?.();
     await socketServer.close();
-    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    if (httpServer.listening) {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
   };
 
   return {
@@ -1168,9 +1180,16 @@ function emitWithAck<T = Record<string, unknown>>(
   socket: ClientSocket,
   eventName: string,
   payload: unknown,
+  timeoutMs = 3000,
 ): Promise<T> {
-  return new Promise((resolve) => {
-    socket.emit(eventName, payload, (response: T) => resolve(response));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Timed out waiting for ack on ${eventName}`));
+    }, timeoutMs);
+    socket.emit(eventName, payload, (response: T) => {
+      clearTimeout(timer);
+      resolve(response);
+    });
   });
 }
 
@@ -1879,7 +1898,11 @@ test('Background workers advance expired 15s batches automatically, retry comple
       workerId: 'worker-B',
     });
 
-    const created = await h.rideService.createRide({
+    const batch1StatusPromise = waitForEvent<{ batchNumber: number }>(
+      custSocket,
+      SocketEventNames.RIDE_STATUS,
+    );
+    await h.rideService.createRide({
       auth: {
         userId: 'usr_cust_wrk',
         role: 'customer',
@@ -1913,6 +1936,7 @@ test('Background workers advance expired 15s batches automatically, retry comple
       paymentMethod: 'cash',
       ipAddress: '127.0.0.1',
     });
+    assert.equal((await batch1StatusPromise).batchNumber, 1);
 
     // Advance clock 16s past Batch 1 expiry; worker advances to Batch 2 automatically
     h.advanceTime(16_000);

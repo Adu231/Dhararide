@@ -148,7 +148,7 @@ export async function revalidateSocketSession(params: {
       auth.role === 'admin' &&
       (!auth.amr.includes('pwd') || !auth.amr.includes('otp'))
     ) {
-      params.socket.disconnect(true);
+      setImmediate(() => params.socket.disconnect(true));
       return null;
     }
     params.socket.data.auth = auth;
@@ -160,7 +160,7 @@ export async function revalidateSocketSession(params: {
       userId: params.socket.data.auth?.userId,
       code,
     });
-    params.socket.disconnect(true);
+    setImmediate(() => params.socket.disconnect(true));
     return null;
   }
 }
