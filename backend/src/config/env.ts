@@ -27,6 +27,14 @@ export interface EnvConfig {
   adminStepUpTtlSeconds: number;
   smsGatewayEnabled: boolean;
   cookieSecure?: boolean;
+  r2AccountId?: string;
+  r2BucketKyc?: string;
+  r2AccessKeyId?: string;
+  r2SecretAccessKey?: string;
+  r2Endpoint?: string;
+  r2Region?: string;
+  kycMaxFileSizeBytes?: number;
+  kycSignedUrlTtlSeconds?: number;
 }
 
 export interface ParseEnvOptions {
@@ -82,6 +90,17 @@ const secretSchema = z.preprocess(
     .optional(),
 );
 
+const optionalR2ValueSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z
+    .string()
+    .trim()
+    .refine((value) => !value.startsWith('<your-'), {
+      message: 'Storage value must not contain template placeholders',
+    })
+    .optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -129,6 +148,34 @@ const envSchema = z.object({
       if (value === undefined || value.trim() === '') return undefined;
       return value.trim().toLowerCase() === 'true';
     }),
+  R2_ACCOUNT_ID: optionalR2ValueSchema,
+  R2_BUCKET_KYC: optionalR2ValueSchema,
+  R2_ACCESS_KEY_ID: optionalR2ValueSchema,
+  R2_SECRET_ACCESS_KEY: optionalR2ValueSchema,
+  R2_ENDPOINT: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .url('R2_ENDPOINT must be a valid URL')
+      .refine((url) => url.startsWith('https://'), {
+        message: 'R2_ENDPOINT must use HTTPS',
+      })
+      .optional(),
+  ),
+  R2_REGION: z.string().trim().min(1).default('auto'),
+  KYC_MAX_FILE_SIZE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(10 * 1024 * 1024)
+    .default(5 * 1024 * 1024),
+  KYC_SIGNED_URL_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(600)
+    .default(120),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -199,6 +246,19 @@ export function parseEnvConfig(
     );
   }
 
+  const r2Parts = [
+    data.R2_ACCOUNT_ID,
+    data.R2_BUCKET_KYC,
+    data.R2_ACCESS_KEY_ID,
+    data.R2_SECRET_ACCESS_KEY,
+  ];
+  const configuredR2Count = r2Parts.filter(Boolean).length;
+  if (configuredR2Count > 0 && configuredR2Count < r2Parts.length) {
+    throw new Error(
+      'Invalid environment configuration: R2_ACCOUNT_ID, R2_BUCKET_KYC, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY must either all be configured or all omitted',
+    );
+  }
+
   const requireInfra = options.requireInfrastructure ?? data.NODE_ENV === 'production';
   if (requireInfra) {
     const missing: string[] = [];
@@ -243,6 +303,14 @@ export function parseEnvConfig(
     adminStepUpTtlSeconds: data.ADMIN_STEP_UP_TTL_SECONDS,
     smsGatewayEnabled: data.SMS_GATEWAY_ENABLED,
     cookieSecure: data.NODE_ENV === 'production' ? true : (data.COOKIE_SECURE ?? false),
+    r2AccountId: data.R2_ACCOUNT_ID,
+    r2BucketKyc: data.R2_BUCKET_KYC,
+    r2AccessKeyId: data.R2_ACCESS_KEY_ID,
+    r2SecretAccessKey: data.R2_SECRET_ACCESS_KEY,
+    r2Endpoint: data.R2_ENDPOINT,
+    r2Region: data.R2_REGION,
+    kycMaxFileSizeBytes: data.KYC_MAX_FILE_SIZE_BYTES,
+    kycSignedUrlTtlSeconds: data.KYC_SIGNED_URL_TTL_SECONDS,
   };
 }
 

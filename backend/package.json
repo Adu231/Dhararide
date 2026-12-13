@@ -14,7 +14,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
-    "test": "tsx --test tests/foundation.test.ts tests/auth.test.ts"
+    "test": "tsx --test tests/foundation.test.ts tests/auth.test.ts tests/drivers.test.ts"
   },
   "dependencies": {
     "@upstash/redis": "^1.34.3",

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { type AuthModule } from '../modules/auth';
+import { type DriverModule } from '../modules/drivers';
 import { HealthController } from '../modules/health/health.controller';
 import { createHealthRouter } from '../modules/health/health.routes';
 import { HealthService } from '../modules/health/health.service';
@@ -10,6 +11,7 @@ export interface ApiRouterDependencies {
   apiVersion: string;
   healthDependencyProvider: HealthDependencyProvider;
   authModule?: AuthModule;
+  driverModule?: DriverModule;
 }
 
 export function createApiV1Router(deps: ApiRouterDependencies): Router {
@@ -27,6 +29,11 @@ export function createApiV1Router(deps: ApiRouterDependencies): Router {
   if (deps.authModule) {
     router.use('/app/auth', deps.authModule.appAuthRouter);
     router.use('/admin/auth', deps.authModule.adminAuthRouter);
+  }
+
+  if (deps.driverModule) {
+    router.use('/app/drivers', deps.driverModule.appDriversRouter);
+    router.use('/admin/drivers', deps.driverModule.adminDriversRouter);
   }
 
   return router;

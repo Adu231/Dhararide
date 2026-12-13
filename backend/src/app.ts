@@ -7,6 +7,7 @@ import { notFoundHandler } from './middleware/notFoundHandler';
 import { requestIdMiddleware } from './middleware/requestId';
 import { createRequestLoggerMiddleware } from './middleware/requestLogger';
 import { type AuthModule } from './modules/auth';
+import { type DriverModule } from './modules/drivers';
 import { type HealthDependencyProvider } from './modules/health/health.types';
 import { createApiV1Router } from './routes';
 import { AppError } from './utils/appError';
@@ -16,10 +17,11 @@ export interface CreateAppOptions {
   logger: Logger;
   healthDependencyProvider: HealthDependencyProvider;
   authModule?: AuthModule;
+  driverModule?: DriverModule;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, healthDependencyProvider, authModule } = options;
+  const { env, logger, healthDependencyProvider, authModule, driverModule } = options;
   const app = express();
 
   app.disable('x-powered-by');
@@ -54,7 +56,12 @@ export function createApp(options: CreateAppOptions): Express {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Request-Id',
+      'X-Device-Fingerprint',
+    ],
     exposedHeaders: ['X-Request-Id'],
   };
 
@@ -69,6 +76,7 @@ export function createApp(options: CreateAppOptions): Express {
       apiVersion: env.apiVersion,
       healthDependencyProvider,
       authModule,
+      driverModule,
     }),
   );
 

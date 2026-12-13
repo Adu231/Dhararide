@@ -7,6 +7,8 @@ import { createAuthModule } from './modules/auth';
 import { MongooseAuthRepository } from './modules/auth/auth.repository';
 import { RedisOtpStore } from './modules/auth/otpRedisStore';
 import { UnconfiguredSmsGatewayAdapter } from './modules/auth/smsGateway';
+import { createDriverModule } from './modules/drivers';
+import { MongooseDriverRepository } from './modules/drivers/driver.repository';
 import { RedisClientManager } from './redis/redisClient';
 
 async function bootstrap(): Promise<void> {
@@ -25,15 +27,31 @@ async function bootstrap(): Promise<void> {
     logger,
   });
 
+  const authRepo = new MongooseAuthRepository(() =>
+    databaseManager.getProfileConnection(),
+  );
+  const otpStore = new RedisOtpStore({
+    getRedisClient: () => redisManager.getCommandClient(),
+    logger,
+  });
+
   const authModule = createAuthModule({
     env,
     logger,
-    authRepo: new MongooseAuthRepository(() => databaseManager.getProfileConnection()),
-    otpStore: new RedisOtpStore({
-      getRedisClient: () => redisManager.getCommandClient(),
-      logger,
-    }),
+    authRepo,
+    otpStore,
     smsGateway: new UnconfiguredSmsGatewayAdapter(),
+  });
+
+  const driverModule = createDriverModule({
+    env,
+    logger,
+    driverRepo: new MongooseDriverRepository(() =>
+      databaseManager.getProfileConnection(),
+    ),
+    authRepo,
+    authMiddleware: authModule.authMiddleware,
+    otpStore,
   });
 
   const app = createApp({
@@ -44,6 +62,7 @@ async function bootstrap(): Promise<void> {
       verifyRedisConnection: () => redisManager.verifyConnection(),
     },
     authModule,
+    driverModule,
   });
 
   const server = http.createServer(app);
