@@ -12,6 +12,7 @@ import {
   refreshTokenBodySchema,
   registerCustomerBodySchema,
   sendOtpBodySchema,
+  updateAppProfileBodySchema,
   verifyAppOtpBodySchema,
 } from './auth.validators';
 
@@ -43,6 +44,14 @@ export function createAppAuthRouter(
     middleware.requireAuth,
     middleware.requireRole('customer', 'driver', 'admin'),
     controller.getAppMe,
+  );
+
+  router.patch(
+    '/me',
+    middleware.requireAuth,
+    middleware.requireRole('customer', 'driver'),
+    validateBody(updateAppProfileBodySchema),
+    controller.updateAppMe,
   );
 
   return router;

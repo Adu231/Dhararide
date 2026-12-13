@@ -151,6 +151,31 @@ export class AuthController {
     });
   };
 
+  public readonly updateAppMe = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const body = req.body as { name?: string; language?: AppLanguage };
+      const updated = await this.authService.updateAppProfile({
+        auth: req.auth,
+        name: body.name,
+        language: body.language,
+      });
+      res.status(200).json({
+        ...updated,
+        success: true,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public readonly logout = async (
     req: Request,
     res: Response,

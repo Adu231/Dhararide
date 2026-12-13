@@ -44,6 +44,7 @@ export const createRideBodySchema = z
 
 export const listRidesQuerySchema = z.object({
   scope: z.enum(['active', 'archived']).default('active'),
+  format: z.enum(['envelope', 'array']).optional(),
 });
 
 export const acceptRideBodySchema = z
@@ -76,4 +77,20 @@ export const updateDriverLocationBodySchema = z
     longitude: z.number().finite().min(-180).max(180),
   })
   .strict();
+
+export const submitRideRatingBodySchema = z
+  .object({
+    ratingValue: z.number().int().min(1).max(5).optional(),
+    rating: z.number().int().min(1).max(5).optional(),
+    reviewText: z.string().trim().max(1000).optional(),
+    comment: z.string().trim().max(1000).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.ratingValue !== undefined || data.rating !== undefined,
+    {
+      message: 'Rating score between 1 and 5 is required.',
+      path: ['ratingValue'],
+    },
+  );
 

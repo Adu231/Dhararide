@@ -6,6 +6,7 @@ import {
   acceptRideBodySchema,
   cancelRideBodySchema,
   createRideBodySchema,
+  submitRideRatingBodySchema,
   updateDriverLocationBodySchema,
   verifyArrivalCodeBodySchema,
 } from './ride.validators';
@@ -29,6 +30,13 @@ export function createAppRidesRouter(
     middleware.requireAuth,
     middleware.requireRole('customer', 'driver'),
     controller.listMyRides,
+  );
+
+  router.get(
+    '/active',
+    middleware.requireAuth,
+    middleware.requireRole('customer', 'driver'),
+    controller.getActiveRide,
   );
 
   router.get(
@@ -88,6 +96,14 @@ export function createAppRidesRouter(
     middleware.requireAuth,
     middleware.requireRole('driver'),
     controller.completeRide,
+  );
+
+  router.post(
+    '/:rideId/rating',
+    middleware.requireAuth,
+    middleware.requireRole('customer'),
+    validateBody(submitRideRatingBodySchema),
+    controller.submitRating,
   );
 
   return router;

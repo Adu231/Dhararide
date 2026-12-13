@@ -86,3 +86,19 @@ export const adminStepUpVerifyBodySchema = z
   })
   .strict();
 
+export const updateAppProfileBodySchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Display name must be at least 2 characters')
+      .max(100, 'Display name must not exceed 100 characters')
+      .optional(),
+    language: z.enum(['en', 'mr']).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.name !== undefined || data.language !== undefined,
+    { message: 'At least one editable profile field (name or language) is required.' },
+  );
+

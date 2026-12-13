@@ -115,6 +115,29 @@ export class RideController {
     }
   };
 
+  public readonly getActiveRide = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const ride = await this.rideService.getActiveRide({
+        auth: req.auth,
+        requestId: req.requestId,
+      });
+      res.status(200).json({
+        success: true,
+        ride,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public readonly getRideById = async (
     req: Request,
     res: Response,
@@ -157,6 +180,10 @@ export class RideController {
         auth: req.auth,
         scope: parsed.data.scope,
       });
+      if (parsed.data.format === 'array') {
+        res.status(200).json(rides);
+        return;
+      }
       res.status(200).json({
         success: true,
         rides,
@@ -341,6 +368,40 @@ export class RideController {
       res.status(200).json({
         success: true,
         ride,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly submitRating = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const body = req.body as {
+        ratingValue?: number;
+        rating?: number;
+        reviewText?: string;
+        comment?: string;
+      };
+      const result = await this.rideService.submitRideRating({
+        auth: req.auth,
+        rideId: req.params.rideId?.trim() ?? '',
+        ratingValue: (body.ratingValue ?? body.rating) as number,
+        reviewText: body.reviewText ?? body.comment,
+        requestId: req.requestId,
+      });
+      res.status(201).json({
+        ...result.rating,
+        rating: result.rating,
+        ride: result.ride,
+        success: true,
         requestId: req.requestId,
       });
     } catch (error) {

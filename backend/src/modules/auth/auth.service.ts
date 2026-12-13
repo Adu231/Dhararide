@@ -1074,4 +1074,44 @@ export class AuthService {
       refreshExpiresAt: rotated.refreshExpiresAt,
     };
   }
+
+  public async updateAppProfile(params: {
+    auth: AuthenticatedRequestContext;
+    name?: string;
+    language?: AppLanguage;
+  }): Promise<PublicUserDto> {
+    if (params.auth.user.isSuspended) {
+      throw new AppError(
+        'This account has been suspended.',
+        403,
+        'ACCOUNT_SUSPENDED',
+      );
+    }
+
+    if (!this.authRepo.updateUserProfile) {
+      throw new AppError(
+        'Profile update operation is unavailable.',
+        503,
+        'PROFILE_UPDATE_UNAVAILABLE',
+      );
+    }
+
+    const updated = await this.authRepo.updateUserProfile({
+      userId: params.auth.userId,
+      name: params.name,
+      language: params.language,
+    });
+    if (!updated) {
+      throw new AppError('User account not found.', 404, 'USER_NOT_FOUND');
+    }
+
+    this.logger.info('App user profile updated', {
+      userId: updated.id,
+      role: updated.role,
+      updatedName: params.name !== undefined,
+      updatedLanguage: params.language !== undefined,
+    });
+
+    return toPublicUserDto(updated);
+  }
 }

@@ -11,6 +11,8 @@ import { createDriverModule } from './modules/drivers';
 import { MongooseDriverRepository } from './modules/drivers/driver.repository';
 import { createAdminPanelModule } from './modules/admin';
 import { MongooseAdminRepository } from './modules/admin/admin.repository';
+import { createMobileAppModule } from './modules/app';
+import { MongooseMobileAppRepository } from './modules/app/mobileApp.repository';
 import { createRideModule } from './modules/rides';
 import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
 import { MongooseRideRepository } from './modules/rides/ride.repository';
@@ -77,6 +79,17 @@ async function bootstrap(): Promise<void> {
   });
   const realtimeNotifier = new SocketRealtimeRideNotifier(logger);
 
+  const mobileAppRepo = new MongooseMobileAppRepository({
+    getProfileConnection: () => databaseManager.getProfileConnection(),
+    getRideConnection: () => databaseManager.getRideConnection(),
+  });
+  const mobileAppModule = createMobileAppModule({
+    repo: mobileAppRepo,
+    rideRedisStore,
+    authMiddleware: authModule.authMiddleware,
+    logger,
+  });
+
   const rideModule = createRideModule({
     env,
     logger,
@@ -88,6 +101,7 @@ async function bootstrap(): Promise<void> {
     driverService: driverModule.driverService,
     authMiddleware: authModule.authMiddleware,
     realtimeNotifier,
+    userNotificationRecorder: (input) => mobileAppRepo.createNotification(input),
   });
 
   const adminModule = createAdminPanelModule({
@@ -110,6 +124,7 @@ async function bootstrap(): Promise<void> {
     authModule,
     driverModule,
     rideModule,
+    mobileAppModule,
     adminModule,
   });
 

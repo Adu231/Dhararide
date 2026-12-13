@@ -14,9 +14,13 @@ import {
   createAppRidesRouter,
   createDriverDispatchRouter,
 } from './ride.routes';
-import { RideService, type RideServiceConfig } from './ride.service';
 import { type RideRedisStore } from './rideRedisStore';
 import { type RealtimeRideNotifier } from '../../realtime/socketEvents';
+import {
+  RideService,
+  type RideServiceConfig,
+  type UserNotificationRecorder,
+} from './ride.service';
 
 export interface RideModule {
   rideService: RideService;
@@ -34,6 +38,7 @@ export function createRideModule(options: {
   authMiddleware: AuthMiddlewareHandlers;
   adminAlertNotifier?: AdminAlertNotifier;
   realtimeNotifier?: RealtimeRideNotifier;
+  userNotificationRecorder?: UserNotificationRecorder;
   configOverrides?: Partial<RideServiceConfig>;
 }): RideModule {
   const adminAlertNotifier =
@@ -50,6 +55,7 @@ export function createRideModule(options: {
     driverService: options.driverService,
     adminAlertNotifier,
     realtimeNotifier: options.realtimeNotifier,
+    userNotificationRecorder: options.userNotificationRecorder,
     logger: options.logger,
     config: {
       otpHashSecret: options.env.otpHashSecret,

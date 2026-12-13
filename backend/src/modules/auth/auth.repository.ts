@@ -6,6 +6,7 @@ import {
   getProfileAuthModels,
   type UserDocument,
 } from './auth.models';
+import { getProfileDriverModels } from '../drivers/driver.models';
 import {
   type AppLanguage,
   type AuthMethod,
@@ -56,6 +57,11 @@ export interface AuthRepository {
     nextTokenIdHash: string,
     deviceHash?: string,
   ): Promise<void>;
+  updateUserProfile?(params: {
+    userId: string;
+    name?: string;
+    language?: AppLanguage;
+  }): Promise<InternalAuthUser | null>;
 }
 
 export function toPublicUserDto(user: InternalAuthUser): PublicUserDto {
@@ -371,5 +377,44 @@ export class MongooseAuthRepository implements AuthRepository {
         $addToSet: { amr: 'otp' },
       },
     ).exec();
+  }
+
+  public async updateUserProfile(params: {
+    userId: string;
+    name?: string;
+    language?: AppLanguage;
+  }): Promise<InternalAuthUser | null> {
+    if (!Types.ObjectId.isValid(params.userId)) {
+      return null;
+    }
+    const { User } = this.getModels();
+    const setFields: Partial<{ name: string; language: AppLanguage }> = {};
+    if (params.name !== undefined) {
+      setFields.name = params.name.trim();
+    }
+    if (params.language !== undefined) {
+      setFields.language = params.language;
+    }
+    const doc = await User.findOneAndUpdate(
+      { _id: new Types.ObjectId(params.userId) },
+      { $set: setFields },
+      { new: true },
+    ).exec();
+    if (!doc) {
+      return null;
+    }
+
+    if (params.name !== undefined && doc.role === 'driver') {
+      const conn = this.getConnection();
+      if (conn && conn.readyState === 1) {
+        const { DriverProfile } = getProfileDriverModels(conn);
+        await DriverProfile.updateOne(
+          { userId: new Types.ObjectId(params.userId) },
+          { $set: { name: params.name.trim() } },
+        ).exec();
+      }
+    }
+
+    return mapUserDoc(doc);
   }
 }

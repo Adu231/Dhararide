@@ -155,6 +155,14 @@ export interface RideRepository {
 
   countRecentCancellations(actorUserId: string, sinceDate: Date): Promise<number>;
   saveAdminAlert(alert: SuspiciousCancellationAlert): Promise<void>;
+  submitRideRatingAtomically?(params: {
+    rideId: string;
+    customerUserId: string;
+    ratingId: string;
+    ratingValue: number;
+    reviewText?: string;
+    ratedAt: Date;
+  }): Promise<{ ride: RideRecord; averageRating: number } | null>;
 }
 
 export function toCustomerRideView(
@@ -203,6 +211,15 @@ export function toCustomerRideView(
     ...(ride.arrivedAt ? { arrivedAt: ride.arrivedAt } : {}),
     ...(ride.startedAt ? { startedAt: ride.startedAt } : {}),
     ...(ride.completedAt ? { completedAt: ride.completedAt } : {}),
+    ...(ride.ratingId ? { ratingId: ride.ratingId } : {}),
+    ...(ride.ratingGiven !== undefined ? { ratingGiven: ride.ratingGiven } : {}),
+    ...(ride.ratingComment && ride.reviewModerationStatus !== 'hidden'
+      ? { ratingComment: ride.ratingComment }
+      : {}),
+    ...(ride.ratingCreatedAt ? { ratingCreatedAt: ride.ratingCreatedAt } : {}),
+    ...(ride.reviewModerationStatus
+      ? { reviewModerationStatus: ride.reviewModerationStatus }
+      : {}),
   };
 }
 
@@ -245,6 +262,15 @@ export function toDriverRideView(ride: RideRecord): DriverRideViewDto {
     ...(ride.arrivedAt ? { arrivedAt: ride.arrivedAt } : {}),
     ...(ride.startedAt ? { startedAt: ride.startedAt } : {}),
     ...(ride.completedAt ? { completedAt: ride.completedAt } : {}),
+    ...(ride.ratingId ? { ratingId: ride.ratingId } : {}),
+    ...(ride.ratingGiven !== undefined ? { ratingGiven: ride.ratingGiven } : {}),
+    ...(ride.ratingComment && ride.reviewModerationStatus !== 'hidden'
+      ? { ratingComment: ride.ratingComment }
+      : {}),
+    ...(ride.ratingCreatedAt ? { ratingCreatedAt: ride.ratingCreatedAt } : {}),
+    ...(ride.reviewModerationStatus
+      ? { reviewModerationStatus: ride.reviewModerationStatus }
+      : {}),
   };
 }
 
@@ -302,6 +328,7 @@ function mapRideDoc(doc: RideDocument): RideRecord {
     arrivedAt: doc.arrivedAt?.toISOString(),
     startedAt: doc.startedAt?.toISOString(),
     completedAt: doc.completedAt?.toISOString(),
+    ratingId: doc.ratingId,
     ratingGiven: doc.ratingGiven,
     ratingComment: doc.ratingComment,
     ratingCreatedAt: doc.ratingCreatedAt?.toISOString(),
@@ -1262,6 +1289,69 @@ export class MongooseRideRepository implements RideRepository {
       windowHours: alert.windowHours,
       acknowledged: false,
     });
+  }
+
+  public async submitRideRatingAtomically(params: {
+    rideId: string;
+    customerUserId: string;
+    ratingId: string;
+    ratingValue: number;
+    reviewText?: string;
+    ratedAt: Date;
+  }): Promise<{ ride: RideRecord; averageRating: number } | null> {
+    if (!Types.ObjectId.isValid(params.rideId)) {
+      return null;
+    }
+    const { Ride } = this.getModels();
+    const updated = await Ride.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(params.rideId),
+        customerUserId: params.customerUserId,
+        status: 'completed',
+        $or: [{ ratingGiven: { $exists: false } }, { ratingGiven: null }],
+      },
+      {
+        $set: {
+          ratingId: params.ratingId,
+          ratingGiven: params.ratingValue,
+          ...(params.reviewText ? { ratingComment: params.reviewText } : {}),
+          ratingCreatedAt: params.ratedAt,
+          reviewModerationStatus: 'visible',
+        },
+      },
+      { new: true },
+    ).exec();
+
+    if (!updated) {
+      return null;
+    }
+
+    let averageRating = params.ratingValue;
+    if (updated.driverId) {
+      const agg = await Ride.aggregate<{ avgRating: number }>([
+        {
+          $match: {
+            driverId: updated.driverId,
+            status: 'completed',
+            ratingGiven: { $gte: 1, $lte: 5 },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            avgRating: { $avg: '$ratingGiven' },
+          },
+        },
+      ]).exec();
+      if (agg[0] && typeof agg[0].avgRating === 'number' && Number.isFinite(agg[0].avgRating)) {
+        averageRating = Math.round(agg[0].avgRating * 100) / 100;
+      }
+    }
+
+    return {
+      ride: mapRideDoc(updated),
+      averageRating,
+    };
   }
 }
 

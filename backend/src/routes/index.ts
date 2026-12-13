@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { type MobileAppModule } from '../modules/app';
 import { type AuthModule } from '../modules/auth';
 import { type DriverModule } from '../modules/drivers';
 import { HealthController } from '../modules/health/health.controller';
@@ -14,6 +15,7 @@ export interface ApiRouterDependencies {
   authModule?: AuthModule;
   driverModule?: DriverModule;
   rideModule?: RideModule;
+  mobileAppModule?: MobileAppModule;
 }
 
 export function createApiV1Router(deps: ApiRouterDependencies): Router {
@@ -41,6 +43,12 @@ export function createApiV1Router(deps: ApiRouterDependencies): Router {
   if (deps.rideModule) {
     router.use('/app/drivers', deps.rideModule.driverDispatchRouter);
     router.use('/app/rides', deps.rideModule.appRidesRouter);
+  }
+
+  if (deps.mobileAppModule) {
+    router.use('/app/complaints', deps.mobileAppModule.appComplaintsRouter);
+    router.use('/app/notifications', deps.mobileAppModule.appNotificationsRouter);
+    router.use('/app/config', deps.mobileAppModule.appConfigRouter);
   }
 
   return router;

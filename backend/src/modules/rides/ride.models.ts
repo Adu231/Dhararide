@@ -53,6 +53,7 @@ export interface RideDocument {
   arrivedAt?: Date;
   startedAt?: Date;
   completedAt?: Date;
+  ratingId?: string;
   ratingGiven?: number;
   ratingComment?: string;
   ratingCreatedAt?: Date;
@@ -245,6 +246,7 @@ const rideSchema = new Schema<RideDocument>(
     arrivedAt: { type: Date, required: false },
     startedAt: { type: Date, required: false },
     completedAt: { type: Date, required: false },
+    ratingId: { type: String, required: false },
     ratingGiven: { type: Number, required: false, min: 1, max: 5 },
     ratingComment: { type: String, required: false, maxlength: 1000 },
     ratingCreatedAt: { type: Date, required: false },

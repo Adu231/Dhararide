@@ -59,6 +59,10 @@ export interface ProfileRideBridge {
     driverUserId: string;
     finalFare: number;
   }): Promise<void>;
+  updateDriverAverageRating?(
+    driverId: string,
+    averageRating: number,
+  ): Promise<void>;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -219,6 +223,21 @@ export class MongooseProfileRideBridge implements ProfileRideBridge {
         ).exec();
       },
     );
+  }
+
+  public async updateDriverAverageRating(
+    driverId: string,
+    averageRating: number,
+  ): Promise<void> {
+    if (!Types.ObjectId.isValid(driverId)) {
+      return;
+    }
+    const clamped = Math.min(5, Math.max(1, Math.round(averageRating * 100) / 100));
+    const { DriverProfile } = this.getModels();
+    await DriverProfile.updateOne(
+      { _id: new Types.ObjectId(driverId) },
+      { $set: { rating: clamped } },
+    ).exec();
   }
 }
 

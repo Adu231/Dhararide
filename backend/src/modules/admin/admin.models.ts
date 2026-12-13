@@ -101,6 +101,7 @@ export interface SupportComplaintDocument {
   status: ComplaintStatus;
   adminNotes?: string;
   updatedByAdminId?: string;
+  idempotencyKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -277,10 +278,21 @@ const supportComplaintSchema = new Schema<SupportComplaintDocument>(
     },
     adminNotes: { type: String, required: false, trim: true, maxlength: 1000 },
     updatedByAdminId: { type: String, required: false },
+    idempotencyKey: { type: String, required: false, maxlength: 128 },
   },
   {
     collection: 'support_complaints',
     timestamps: true,
+  },
+);
+
+supportComplaintSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotencyKey: { $exists: true, $type: 'string' },
+    },
   },
 );
 

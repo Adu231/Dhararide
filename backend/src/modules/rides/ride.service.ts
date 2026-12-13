@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { type Logger, sanitizeLogString } from '../../logs/logger';
 import { type AuthenticatedRequestContext } from '../../types/common';
 import { AppError } from '../../utils/appError';
@@ -8,6 +9,7 @@ import {
   verifyOtpDigest,
 } from '../auth/cryptoService';
 import { type DriverService } from '../drivers/driver.service';
+import { type CreateAppNotificationInput } from '../app/mobileApp.types';
 import { calculateServerFare } from './fareService';
 import { haversineDistanceKm } from './h3Spatial';
 import {
@@ -26,6 +28,7 @@ import {
   type PaymentMethod,
   type RideDispatchBatchRecord,
   type RideLocationPoint,
+  type RideRatingDto,
   type RideRecord,
 } from './ride.types';
 import {
@@ -65,6 +68,10 @@ export interface RideServiceConfig {
   nowProvider?: () => number;
 }
 
+export type UserNotificationRecorder = (
+  input: CreateAppNotificationInput,
+) => Promise<unknown>;
+
 export class RideService {
   private readonly rideRepo: RideRepository;
   private readonly rideRedisStore: RideRedisStore;
@@ -72,6 +79,7 @@ export class RideService {
   private readonly driverService: DriverService;
   private readonly adminAlertNotifier: AdminAlertNotifier;
   private readonly realtimeNotifier: RealtimeRideNotifier;
+  private readonly userNotificationRecorder?: UserNotificationRecorder;
   private readonly logger: Logger;
   private readonly otpHashSecret?: string;
   private readonly batchSize: number;
@@ -98,6 +106,7 @@ export class RideService {
     driverService: DriverService;
     adminAlertNotifier: AdminAlertNotifier;
     realtimeNotifier?: RealtimeRideNotifier;
+    userNotificationRecorder?: UserNotificationRecorder;
     logger: Logger;
     config: RideServiceConfig;
   }) {
@@ -108,6 +117,7 @@ export class RideService {
     this.adminAlertNotifier = options.adminAlertNotifier;
     this.realtimeNotifier =
       options.realtimeNotifier ?? new NoopRealtimeRideNotifier();
+    this.userNotificationRecorder = options.userNotificationRecorder;
     this.logger = options.logger;
     this.otpHashSecret = options.config.otpHashSecret;
     this.batchSize = options.config.batchSize ?? DISPATCH_BATCH_SIZE;
@@ -138,6 +148,27 @@ export class RideService {
           : 'Realtime emit error';
       this.logger.warn('Non-fatal realtime notification error', {
         operation,
+        reason,
+      });
+    }
+  }
+
+  private async recordUserNotification(
+    input: CreateAppNotificationInput,
+  ): Promise<void> {
+    if (!this.userNotificationRecorder) {
+      return;
+    }
+    try {
+      await this.userNotificationRecorder(input);
+    } catch (error) {
+      const reason =
+        error instanceof Error
+          ? sanitizeLogString(error.message)
+          : 'User notification persist error';
+      this.logger.warn('Non-fatal user notification persistence error', {
+        type: input.type,
+        userId: input.userId,
         reason,
       });
     }
@@ -588,6 +619,53 @@ export class RideService {
     return { ride: view, idempotentReplay: false };
   }
 
+  public async getActiveRide(params: {
+    auth: AuthenticatedRequestContext;
+    requestId?: string;
+  }): Promise<CustomerRideViewDto | DriverRideViewDto | null> {
+    if (params.auth.role === 'driver') {
+      const driverRide = await this.rideRepo.findActiveRideForDriverUser(
+        params.auth.userId,
+      );
+      return driverRide ? toDriverRideView(driverRide) : null;
+    }
+
+    let ride = await this.rideRepo.findActiveRideForCustomer(
+      params.auth.userId,
+    );
+    if (!ride) {
+      return null;
+    }
+
+    if (ride.status === 'searching') {
+      ride = await this.advanceDispatchIfExpired(ride, params.requestId);
+      if (
+        ride.status === 'no_driver_available' ||
+        ride.status === 'cancelled' ||
+        ride.status === 'completed'
+      ) {
+        return null;
+      }
+    }
+
+    let plainCode: string | undefined;
+    if (
+      ride.status === 'driver_arrived' &&
+      !ride.arrivalCodeVerified &&
+      this.otpHashSecret
+    ) {
+      const arrivalRec = await this.rideRedisStore.getArrivalCode(ride.id);
+      if (arrivalRec && this.nowProvider() <= arrivalRec.expiresAtMs) {
+        plainCode =
+          this.rideRedisStore.decryptArrivalCodeForCustomer(
+            arrivalRec.encryptedCodeForCustomer,
+            this.otpHashSecret,
+          ) ?? undefined;
+      }
+    }
+    return toCustomerRideView(ride, plainCode);
+  }
+
   public async getRideById(params: {
     auth: AuthenticatedRequestContext;
     rideId: string;
@@ -870,6 +948,17 @@ export class RideService {
             assignedRide.acceptedAt ?? new Date(this.nowProvider()).toISOString(),
         }),
       ),
+      this.recordUserNotification({
+        userId: assignedRide.customerUserId,
+        targetRole: 'customer',
+        type: 'driverAccepted',
+        category: 'rides',
+        titleEn: 'Driver Accepted Your Ride!',
+        titleMr: 'चालकाने तुमची राइड स्वीकारली!',
+        bodyEn: `${driver.name} (${driver.autoNumber}) is on the way to ${assignedRide.pickup.placeName}.`,
+        bodyMr: `${driver.name} (${driver.autoNumber}) ${assignedRide.pickup.placeName} येथे येत आहेत.`,
+        rideId: assignedRide.id,
+      }),
     ]);
 
     const view = toDriverRideView(assignedRide);
@@ -1008,6 +1097,17 @@ export class RideService {
         timestamp: updated.arrivedAt ?? new Date(nowMs).toISOString(),
       }),
     );
+    await this.recordUserNotification({
+      userId: updated.customerUserId,
+      targetRole: 'customer',
+      type: 'driverArrived',
+      category: 'rides',
+      titleEn: 'Driver Arrived at Pickup!',
+      titleMr: 'चालक पिकअप स्थानावर पोहोचले!',
+      bodyEn: `${updated.driverName ?? 'Your driver'} (${updated.autoNumber ?? ''}) has arrived. Share your arrival verification code to start the ride.`,
+      bodyMr: `${updated.driverName ?? 'तुमचे चालक'} पिकअप स्थानावर पोहोचले आहेत. राइड सुरू करण्यासाठी कोड शेअर करा.`,
+      rideId: updated.id,
+    });
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -1235,6 +1335,17 @@ export class RideService {
     await this.safeNotify('ride_started', () =>
       this.realtimeNotifier.emitRideStarted({ ride: updated }),
     );
+    await this.recordUserNotification({
+      userId: updated.customerUserId,
+      targetRole: 'customer',
+      type: 'rideStarted',
+      category: 'rides',
+      titleEn: 'Your Ride Has Started',
+      titleMr: 'तुमची राइड सुरू झाली आहे',
+      bodyEn: `Heading to ${updated.destination.placeName}. Have a safe trip!`,
+      bodyMr: `${updated.destination.placeName} कडे प्रवास सुरू झाला आहे. सुरक्षित प्रवास!`,
+      rideId: updated.id,
+    });
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -1343,6 +1454,34 @@ export class RideService {
         await this.safeNotify('ride_completed', () =>
           this.realtimeNotifier.emitRideCompleted({ ride: completedRide }),
         );
+        await Promise.all([
+          this.recordUserNotification({
+            userId: completedRide.customerUserId,
+            targetRole: 'customer',
+            type: 'rideCompleted',
+            category: 'rides',
+            titleEn: 'Ride Completed',
+            titleMr: 'राइड पूर्ण झाली',
+            bodyEn: `Your ride ${completedRide.rideCode} is complete. Agreed fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}. Please rate your driver!`,
+            bodyMr: `तुमची राइड ${completedRide.rideCode} पूर्ण झाली आहे. कृपया चालकाला रेटिंग द्या.`,
+            rideId: completedRide.id,
+          }),
+          ...(completedRide.driverUserId
+            ? [
+                this.recordUserNotification({
+                  userId: completedRide.driverUserId,
+                  targetRole: 'driver',
+                  type: 'rideCompleted',
+                  category: 'rides',
+                  titleEn: 'Ride Completed',
+                  titleMr: 'राइड पूर्ण झाली',
+                  bodyEn: `Ride ${completedRide.rideCode} completed. Direct fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
+                  bodyMr: `राइड ${completedRide.rideCode} पूर्ण झाली. भाडे: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
+                  rideId: completedRide.id,
+                }),
+              ]
+            : []),
+        ]);
       }
     } else {
       throw new AppError(
@@ -1484,6 +1623,35 @@ export class RideService {
             }),
           )
         : Promise.resolve(),
+      actorRole === 'driver'
+        ? this.recordUserNotification({
+            userId: cancelled.customerUserId,
+            targetRole: 'customer',
+            type: 'rideCancelled',
+            category: 'rides',
+            titleEn: 'Ride Cancelled by Driver',
+            titleMr: 'चालकाने राइड रद्द केली',
+            bodyEn: cleanReason
+              ? `Your ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
+              : `Your ride ${cancelled.rideCode} was cancelled by the driver.`,
+            bodyMr: `तुमची राइड ${cancelled.rideCode} चालकाने रद्द केली.`,
+            rideId: cancelled.id,
+          })
+        : cancelled.driverUserId
+          ? this.recordUserNotification({
+              userId: cancelled.driverUserId,
+              targetRole: 'driver',
+              type: 'rideCancelled',
+              category: 'rides',
+              titleEn: 'Ride Cancelled by Customer',
+              titleMr: 'ग्राहकाने राइड रद्द केली',
+              bodyEn: cleanReason
+                ? `Ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
+                : `Ride ${cancelled.rideCode} was cancelled by the customer.`,
+              bodyMr: `राइड ${cancelled.rideCode} ग्राहकाने रद्द केली.`,
+              rideId: cancelled.id,
+            })
+          : Promise.resolve(),
     ]);
 
     const windowStart = new Date(
@@ -1644,6 +1812,111 @@ export class RideService {
       completed,
       failed,
       exhausted,
+    };
+  }
+
+  public async submitRideRating(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    ratingValue: number;
+    reviewText?: string;
+    requestId?: string;
+  }): Promise<{ rating: RideRatingDto; ride: CustomerRideViewDto }> {
+    await this.enforceRateLimit(
+      'ride_rating_user',
+      params.auth.userId,
+      15,
+      3600,
+      'Too many ride rating submissions.',
+    );
+
+    if (!this.rideRepo.submitRideRatingAtomically) {
+      throw new AppError(
+        'Ride rating storage is unavailable.',
+        503,
+        'RATING_UNAVAILABLE',
+      );
+    }
+
+    const existing = await this.rideRepo.findRideById(params.rideId);
+    if (!existing) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+    if (existing.customerUserId !== params.auth.userId) {
+      throw new AppError(
+        'Only the ride customer can submit a rating.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+    if (existing.status !== 'completed') {
+      throw new AppError(
+        'Ratings can only be submitted after ride completion.',
+        409,
+        'RIDE_NOT_COMPLETED',
+      );
+    }
+    if (existing.ratingGiven !== undefined && existing.ratingGiven !== null) {
+      throw new AppError(
+        'This ride has already been rated.',
+        409,
+        'RIDE_ALREADY_RATED',
+      );
+    }
+
+    const ratingId = `rat_${crypto.randomUUID()}`;
+    const ratedAt = new Date(this.nowProvider());
+    const cleanReview = params.reviewText?.trim() || undefined;
+
+    const updated = await this.rideRepo.submitRideRatingAtomically({
+      rideId: existing.id,
+      customerUserId: params.auth.userId,
+      ratingId,
+      ratingValue: params.ratingValue,
+      reviewText: cleanReview,
+      ratedAt,
+    });
+
+    if (!updated) {
+      throw new AppError(
+        'This ride has already been rated or is not eligible.',
+        409,
+        'RIDE_ALREADY_RATED',
+      );
+    }
+
+    if (updated.ride.driverId && this.profileBridge.updateDriverAverageRating) {
+      try {
+        await this.profileBridge.updateDriverAverageRating(
+          updated.ride.driverId,
+          updated.averageRating,
+        );
+      } catch (error) {
+        const msg =
+          error instanceof Error
+            ? sanitizeLogString(error.message)
+            : 'Driver average rating update failed';
+        this.logger.warn('Failed to sync Driver average rating in Profile DB', {
+          rideId: updated.ride.id,
+          driverId: updated.ride.driverId,
+          reason: msg,
+        });
+      }
+    }
+
+    const rating: RideRatingDto = {
+      ratingId: updated.ride.ratingId ?? ratingId,
+      rideId: updated.ride.id,
+      customerId: updated.ride.customerUserId,
+      driverId: updated.ride.driverId ?? '',
+      ratingValue: updated.ride.ratingGiven ?? params.ratingValue,
+      ...(updated.ride.ratingComment ? { reviewText: updated.ride.ratingComment } : {}),
+      ratingCreatedAt: updated.ride.ratingCreatedAt ?? ratedAt.toISOString(),
+    };
+
+    return {
+      rating,
+      ride: toCustomerRideView(updated.ride),
     };
   }
 }

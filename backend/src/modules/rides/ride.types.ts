@@ -71,6 +71,7 @@ export interface RideRecord {
   arrivedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  ratingId?: string;
   ratingGiven?: number;
   ratingComment?: string;
   ratingCreatedAt?: string;
@@ -200,6 +201,11 @@ export interface CustomerRideViewDto {
   arrivedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  ratingId?: string;
+  ratingGiven?: number;
+  ratingComment?: string;
+  ratingCreatedAt?: string;
+  reviewModerationStatus?: ReviewModerationStatus;
 }
 
 export interface DriverRideViewDto {
@@ -234,5 +240,20 @@ export interface DriverRideViewDto {
   arrivedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  ratingId?: string;
+  ratingGiven?: number;
+  ratingComment?: string;
+  ratingCreatedAt?: string;
+  reviewModerationStatus?: ReviewModerationStatus;
+}
+
+export interface RideRatingDto {
+  ratingId: string;
+  rideId: string;
+  customerId: string;
+  driverId: string;
+  ratingValue: number;
+  reviewText?: string;
+  ratingCreatedAt: string;
 }
 
