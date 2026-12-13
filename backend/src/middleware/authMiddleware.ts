@@ -3,6 +3,7 @@ import { type AuthRepository, toPublicUserDto } from '../modules/auth/auth.repos
 import { type UserRole } from '../modules/auth/auth.types';
 import { hashDeviceFingerprint } from '../modules/auth/cryptoService';
 import { type JwtService } from '../modules/auth/jwtService';
+import { type AuthenticatedRequestContext } from '../types/common';
 import { AppError } from '../utils/appError';
 
 export const ADMIN_AUTH_COOKIE_NAME = 'dharride_admin_token';
@@ -37,6 +38,7 @@ export function extractAuthToken(req: Request): string | null {
 }
 
 export interface AuthMiddlewareHandlers {
+  resolveAccessToken: (token: string) => Promise<AuthenticatedRequestContext>;
   requireAuth: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   optionalAuth: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   requireRole: (
@@ -61,9 +63,11 @@ export function createAuthMiddleware(options: {
 }): AuthMiddlewareHandlers {
   const { jwtService, authRepo, adminStepUpTtlSeconds } = options;
 
-  const resolveContextFromRequest = async (req: Request): Promise<void> => {
-    const token = extractAuthToken(req);
-    if (!token) {
+  const resolveAccessToken = async (
+    token: string,
+  ): Promise<AuthenticatedRequestContext> => {
+    const cleanToken = token.trim();
+    if (!cleanToken) {
       throw new AppError(
         'Authentication required.',
         401,
@@ -71,7 +75,7 @@ export function createAuthMiddleware(options: {
       );
     }
 
-    const payload = jwtService.verifyAccessToken(token);
+    const payload = jwtService.verifyAccessToken(cleanToken);
     const [session, user] = await Promise.all([
       authRepo.findSessionById(payload.sid),
       authRepo.findUserById(payload.sub),
@@ -111,7 +115,7 @@ export function createAuthMiddleware(options: {
       );
     }
 
-    req.auth = {
+    return {
       userId: user.id,
       role: user.role,
       sessionId: session.id,
@@ -123,6 +127,19 @@ export function createAuthMiddleware(options: {
         : undefined,
       user: toPublicUserDto(user),
     };
+  };
+
+  const resolveContextFromRequest = async (req: Request): Promise<void> => {
+    const token = extractAuthToken(req);
+    if (!token) {
+      throw new AppError(
+        'Authentication required.',
+        401,
+        'UNAUTHORIZED',
+      );
+    }
+
+    req.auth = await resolveAccessToken(token);
   };
 
   const requireAuth = async (
@@ -246,6 +263,7 @@ export function createAuthMiddleware(options: {
   };
 
   return {
+    resolveAccessToken,
     requireAuth,
     optionalAuth,
     requireRole,

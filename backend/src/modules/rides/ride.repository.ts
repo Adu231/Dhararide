@@ -52,6 +52,7 @@ export interface RideRepository {
     idempotencyKey: string,
   ): Promise<RideRecord | null>;
   findActiveRideForCustomer(customerUserId: string): Promise<RideRecord | null>;
+  findActiveRideForDriverUser(driverUserId: string): Promise<RideRecord | null>;
   listRidesForParticipant(params: {
     userId: string;
     role: 'customer' | 'driver';
@@ -69,6 +70,7 @@ export interface RideRepository {
   }): Promise<RideDispatchBatchRecord>;
   findBatchById(batchId: string): Promise<RideDispatchBatchRecord | null>;
   findActiveBatchForRide(rideId: string): Promise<RideDispatchBatchRecord | null>;
+  findExpiredActiveBatchRideIds(now: Date, limit: number): Promise<string[]>;
   closeBatchIfStillActive(params: {
     batchId: string;
     nextStatus: 'expired' | 'declined' | 'cancelled';
@@ -123,10 +125,21 @@ export interface RideRepository {
   findCompletionOutboxByRideId(
     rideId: string,
   ): Promise<RideCompletionOutboxRecord | null>;
+  claimPendingCompletionOutboxes(params: {
+    now: Date;
+    lockUntil: Date;
+    workerId: string;
+    maxAttempts: number;
+    limit: number;
+  }): Promise<RideCompletionOutboxRecord[]>;
   markCompletionOutboxCompleted(rideId: string, syncedAt: Date): Promise<void>;
   recordCompletionOutboxFailure(
     rideId: string,
     errorMessage: string,
+    options?: {
+      nextRetryAt?: Date;
+      exhausted?: boolean;
+    },
   ): Promise<void>;
 
   cancelRideAtomically(params: {
@@ -322,6 +335,9 @@ function mapOutboxDoc(
     finalFare: doc.finalFare,
     status: doc.status,
     attempts: doc.attempts,
+    nextRetryAt: doc.nextRetryAt?.toISOString(),
+    lockedUntil: doc.lockedUntil?.toISOString(),
+    lockedBy: doc.lockedBy,
     lastError: doc.lastError,
     syncedAt: doc.syncedAt?.toISOString(),
     createdAt: doc.createdAt.toISOString(),
@@ -340,6 +356,13 @@ function isDuplicateKeyError(error: unknown): boolean {
 
 const ACTIVE_RIDE_STATUSES = [
   'searching',
+  'driver_assigned',
+  'driver_arriving',
+  'driver_arrived',
+  'in_progress',
+] as const;
+
+const ASSIGNED_ACTIVE_RIDE_STATUSES = [
   'driver_assigned',
   'driver_arriving',
   'driver_arrived',
@@ -464,6 +487,17 @@ export class MongooseRideRepository implements RideRepository {
     return doc ? mapRideDoc(doc) : null;
   }
 
+  public async findActiveRideForDriverUser(
+    driverUserId: string,
+  ): Promise<RideRecord | null> {
+    const { Ride } = this.getModels();
+    const doc = await Ride.findOne({
+      driverUserId,
+      status: { $in: [...ASSIGNED_ACTIVE_RIDE_STATUSES] },
+    }).exec();
+    return doc ? mapRideDoc(doc) : null;
+  }
+
   public async listRidesForParticipant(params: {
     userId: string;
     role: 'customer' | 'driver';
@@ -576,6 +610,22 @@ export class MongooseRideRepository implements RideRepository {
       status: 'active',
     }).exec();
     return doc ? mapBatchDoc(doc) : null;
+  }
+
+  public async findExpiredActiveBatchRideIds(
+    now: Date,
+    limit: number,
+  ): Promise<string[]> {
+    const { RideDispatchBatch } = this.getModels();
+    const docs = await RideDispatchBatch.find({
+      status: 'active',
+      expiresAt: { $lte: now },
+    })
+      .sort({ expiresAt: 1 })
+      .limit(limit)
+      .select({ rideId: 1 })
+      .exec();
+    return Array.from(new Set(docs.map((d) => d.rideId.toString())));
   }
 
   public async closeBatchIfStillActive(params: {
@@ -965,6 +1015,60 @@ export class MongooseRideRepository implements RideRepository {
     return doc ? mapOutboxDoc(doc) : null;
   }
 
+  public async claimPendingCompletionOutboxes(params: {
+    now: Date;
+    lockUntil: Date;
+    workerId: string;
+    maxAttempts: number;
+    limit: number;
+  }): Promise<RideCompletionOutboxRecord[]> {
+    const { RideCompletionOutbox } = this.getModels();
+    const claimed: RideCompletionOutboxRecord[] = [];
+    const cap = Math.max(1, params.limit);
+
+    for (let i = 0; i < cap; i++) {
+      const doc = await RideCompletionOutbox.findOneAndUpdate(
+        {
+          status: { $in: ['pending', 'failed'] },
+          attempts: { $lt: params.maxAttempts },
+          $and: [
+            {
+              $or: [
+                { lockedUntil: { $exists: false } },
+                { lockedUntil: null },
+                { lockedUntil: { $lte: params.now } },
+              ],
+            },
+            {
+              $or: [
+                { nextRetryAt: { $exists: false } },
+                { nextRetryAt: null },
+                { nextRetryAt: { $lte: params.now } },
+              ],
+            },
+          ],
+        },
+        {
+          $set: {
+            lockedUntil: params.lockUntil,
+            lockedBy: params.workerId,
+          },
+        },
+        {
+          sort: { nextRetryAt: 1, updatedAt: 1 },
+          new: true,
+        },
+      ).exec();
+
+      if (!doc) {
+        break;
+      }
+      claimed.push(mapOutboxDoc(doc));
+    }
+
+    return claimed;
+  }
+
   public async markCompletionOutboxCompleted(
     rideId: string,
     syncedAt: Date,
@@ -977,7 +1081,7 @@ export class MongooseRideRepository implements RideRepository {
       { rideId: new Types.ObjectId(rideId) },
       {
         $set: { status: 'completed', syncedAt },
-        $unset: { lastError: 1 },
+        $unset: { lastError: 1, lockedUntil: 1, lockedBy: 1, nextRetryAt: 1 },
         $inc: { attempts: 1 },
       },
     ).exec();
@@ -986,6 +1090,10 @@ export class MongooseRideRepository implements RideRepository {
   public async recordCompletionOutboxFailure(
     rideId: string,
     errorMessage: string,
+    options?: {
+      nextRetryAt?: Date;
+      exhausted?: boolean;
+    },
   ): Promise<void> {
     if (!Types.ObjectId.isValid(rideId)) {
       return;
@@ -995,9 +1103,11 @@ export class MongooseRideRepository implements RideRepository {
       { rideId: new Types.ObjectId(rideId), status: { $ne: 'completed' } },
       {
         $set: {
-          status: 'failed',
+          status: options?.exhausted ? 'exhausted' : 'failed',
           lastError: errorMessage.slice(0, 500),
+          ...(options?.nextRetryAt ? { nextRetryAt: options.nextRetryAt } : {}),
         },
+        $unset: { lockedUntil: 1, lockedBy: 1 },
         $inc: { attempts: 1 },
       },
     ).exec();

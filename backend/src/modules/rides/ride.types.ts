@@ -131,7 +131,11 @@ export interface SuspiciousCancellationAlert {
   createdAt: string;
 }
 
-export type CompletionOutboxStatus = 'pending' | 'completed' | 'failed';
+export type CompletionOutboxStatus =
+  | 'pending'
+  | 'completed'
+  | 'failed'
+  | 'exhausted';
 
 export interface RideCompletionOutboxRecord {
   id: string;
@@ -142,6 +146,9 @@ export interface RideCompletionOutboxRecord {
   finalFare: number;
   status: CompletionOutboxStatus;
   attempts: number;
+  nextRetryAt?: string;
+  lockedUntil?: string;
+  lockedBy?: string;
   lastError?: string;
   syncedAt?: string;
   createdAt: string;

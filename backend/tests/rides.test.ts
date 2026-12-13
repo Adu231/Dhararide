@@ -489,6 +489,23 @@ class InMemoryRideRepo implements RideRepository {
     return null;
   }
 
+  public async findActiveRideForDriverUser(
+    driverUserId: string,
+  ): Promise<RideRecord | null> {
+    const active = new Set([
+      'driver_assigned',
+      'driver_arriving',
+      'driver_arrived',
+      'in_progress',
+    ]);
+    for (const r of this.rides.values()) {
+      if (r.driverUserId === driverUserId && active.has(r.status)) {
+        return { ...r };
+      }
+    }
+    return null;
+  }
+
   public async listRidesForParticipant(params: {
     userId: string;
     role: 'customer' | 'driver';
@@ -564,6 +581,25 @@ class InMemoryRideRepo implements RideRepository {
       }
     }
     return null;
+  }
+
+  public async findExpiredActiveBatchRideIds(
+    now: Date,
+    limit: number,
+  ): Promise<string[]> {
+    const expired = Array.from(this.batches.values())
+      .filter(
+        (b) =>
+          b.status === 'active' &&
+          new Date(b.expiresAt).getTime() <= now.getTime(),
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime(),
+      )
+      .slice(0, limit)
+      .map((b) => b.rideId);
+    return Array.from(new Set(expired));
   }
 
   public async closeBatchIfStillActive(params: {
@@ -780,12 +816,53 @@ class InMemoryRideRepo implements RideRepository {
     return obx ? { ...obx } : null;
   }
 
+  public async claimPendingCompletionOutboxes(params: {
+    now: Date;
+    lockUntil: Date;
+    workerId: string;
+    maxAttempts: number;
+    limit: number;
+  }): Promise<RideCompletionOutboxRecord[]> {
+    const due = Array.from(this.outboxes.values())
+      .filter((obx) => {
+        if (obx.status !== 'pending' && obx.status !== 'failed') {
+          return false;
+        }
+        if (obx.attempts >= params.maxAttempts) {
+          return false;
+        }
+        if (
+          obx.lockedUntil &&
+          new Date(obx.lockedUntil).getTime() > params.now.getTime()
+        ) {
+          return false;
+        }
+        if (
+          obx.nextRetryAt &&
+          new Date(obx.nextRetryAt).getTime() > params.now.getTime()
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .slice(0, Math.max(1, params.limit));
+
+    return due.map((obx) => {
+      obx.lockedUntil = params.lockUntil.toISOString();
+      obx.lockedBy = params.workerId;
+      return { ...obx };
+    });
+  }
+
   public async markCompletionOutboxCompleted(rideId: string, syncedAt: Date) {
     const obx = this.outboxes.get(rideId);
     if (obx) {
       obx.status = 'completed';
       obx.syncedAt = syncedAt.toISOString();
       obx.lastError = undefined;
+      obx.lockedUntil = undefined;
+      obx.lockedBy = undefined;
+      obx.nextRetryAt = undefined;
       obx.attempts += 1;
     }
   }
@@ -793,11 +870,20 @@ class InMemoryRideRepo implements RideRepository {
   public async recordCompletionOutboxFailure(
     rideId: string,
     errorMessage: string,
+    options?: {
+      nextRetryAt?: Date;
+      exhausted?: boolean;
+    },
   ) {
     const obx = this.outboxes.get(rideId);
     if (obx && obx.status !== 'completed') {
-      obx.status = 'failed';
+      obx.status = options?.exhausted ? 'exhausted' : 'failed';
       obx.lastError = errorMessage;
+      obx.lockedUntil = undefined;
+      obx.lockedBy = undefined;
+      if (options?.nextRetryAt) {
+        obx.nextRetryAt = options.nextRetryAt.toISOString();
+      }
       obx.attempts += 1;
     }
   }

@@ -13,7 +13,13 @@ import { createRideModule } from './modules/rides';
 import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
 import { MongooseRideRepository } from './modules/rides/ride.repository';
 import { RideRedisStore } from './modules/rides/rideRedisStore';
+import { createRealtimeAdapterProvider } from './realtime/redisAdapter';
+import {
+  DharRideSocketServer,
+  SocketRealtimeRideNotifier,
+} from './realtime/socketServer';
 import { RedisClientManager } from './redis/redisClient';
+import { RideBackgroundWorkers } from './workers/rideWorkers';
 
 async function bootstrap(): Promise<void> {
   const env = loadEnvConfig();
@@ -47,32 +53,39 @@ async function bootstrap(): Promise<void> {
     smsGateway: new UnconfiguredSmsGatewayAdapter(),
   });
 
+  const driverRepo = new MongooseDriverRepository(() =>
+    databaseManager.getProfileConnection(),
+  );
+
   const driverModule = createDriverModule({
     env,
     logger,
-    driverRepo: new MongooseDriverRepository(() =>
-      databaseManager.getProfileConnection(),
-    ),
+    driverRepo,
     authRepo,
     authMiddleware: authModule.authMiddleware,
     otpStore,
   });
 
+  const rideRepo = new MongooseRideRepository(() =>
+    databaseManager.getRideConnection(),
+  );
+  const rideRedisStore = new RideRedisStore({
+    getRedisClient: () => redisManager.getDispatchCommandClient(),
+    logger,
+  });
+  const realtimeNotifier = new SocketRealtimeRideNotifier(logger);
+
   const rideModule = createRideModule({
     env,
     logger,
-    rideRepo: new MongooseRideRepository(() =>
-      databaseManager.getRideConnection(),
-    ),
-    rideRedisStore: new RideRedisStore({
-      getRedisClient: () => redisManager.getDispatchCommandClient(),
-      logger,
-    }),
+    rideRepo,
+    rideRedisStore,
     profileBridge: new MongooseProfileRideBridge(() =>
       databaseManager.getProfileConnection(),
     ),
     driverService: driverModule.driverService,
     authMiddleware: authModule.authMiddleware,
+    realtimeNotifier,
   });
 
   const app = createApp({
@@ -88,6 +101,40 @@ async function bootstrap(): Promise<void> {
   });
 
   const server = http.createServer(app);
+  const socketAdapterProvider = createRealtimeAdapterProvider({
+    mode: env.socketAdapterMode,
+    upstashRestUrl: env.upstashRedisRestUrl,
+    redisPubSubUrl: env.redisPubSubUrl,
+    logger,
+  });
+  const socketServer = new DharRideSocketServer({
+    httpServer: server,
+    corsAllowedOrigins: env.corsAllowedOrigins,
+    authMiddleware: authModule.authMiddleware,
+    rideRepo,
+    rideRedisStore,
+    rideService: rideModule.rideService,
+    notifier: realtimeNotifier,
+    findDriverByUserId: (userId) => driverRepo.findDriverByUserId(userId),
+    adapterProvider: socketAdapterProvider,
+    logger,
+    secretForArrivalCodeDecryption: env.otpHashSecret,
+  });
+  await socketServer.initialize();
+
+  const rideWorkers = new RideBackgroundWorkers({
+    rideService: rideModule.rideService,
+    logger,
+    dispatchSweepIntervalMs: env.dispatchSweepIntervalMs,
+    outboxSweepIntervalMs: env.outboxSweepIntervalMs,
+    outboxMaxAttempts: env.outboxMaxAttempts,
+    outboxRetryBaseDelayMs: env.outboxRetryBaseDelayMs,
+    outboxLockTtlMs: env.outboxLockTtlMs,
+    isInfrastructureReady: () =>
+      databaseManager.getRideConnection()?.readyState === 1 &&
+      databaseManager.getProfileConnection()?.readyState === 1 &&
+      redisManager.getDispatchCommandClient() !== null,
+  });
 
   let isShuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -103,6 +150,9 @@ async function bootstrap(): Promise<void> {
       process.exit(1);
     }, 10_000);
     forceExitTimer.unref();
+
+    await rideWorkers.stop();
+    await socketServer.close();
 
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -138,6 +188,8 @@ async function bootstrap(): Promise<void> {
     databaseManager.connectAll(),
     redisManager.verifyConnection(),
   ]);
+
+  rideWorkers.start();
 
   server.listen(env.port, () => {
     logger.info('DharRide backend server started', {

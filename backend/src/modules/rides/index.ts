@@ -16,6 +16,7 @@ import {
 } from './ride.routes';
 import { RideService, type RideServiceConfig } from './ride.service';
 import { type RideRedisStore } from './rideRedisStore';
+import { type RealtimeRideNotifier } from '../../realtime/socketEvents';
 
 export interface RideModule {
   rideService: RideService;
@@ -32,6 +33,7 @@ export function createRideModule(options: {
   driverService: DriverService;
   authMiddleware: AuthMiddlewareHandlers;
   adminAlertNotifier?: AdminAlertNotifier;
+  realtimeNotifier?: RealtimeRideNotifier;
   configOverrides?: Partial<RideServiceConfig>;
 }): RideModule {
   const adminAlertNotifier =
@@ -47,9 +49,11 @@ export function createRideModule(options: {
     profileBridge: options.profileBridge,
     driverService: options.driverService,
     adminAlertNotifier,
+    realtimeNotifier: options.realtimeNotifier,
     logger: options.logger,
     config: {
       otpHashSecret: options.env.otpHashSecret,
+      locationBroadcastIntervalMs: options.env.locationBroadcastIntervalMs,
       ...options.configOverrides,
     },
   });

@@ -193,6 +193,28 @@ export class RideRedisStore {
     }
   }
 
+  public async getDriverLocation(
+    driverId: string,
+  ): Promise<LiveDriverLocationRecord | null> {
+    const client = this.requireClient();
+    try {
+      const raw = await client.get<string | LiveDriverLocationRecord>(
+        `driver:loc:${driverId}`,
+      );
+      const record = parseJson<LiveDriverLocationRecord>(raw);
+      if (!record) {
+        return null;
+      }
+      const ageMs = Math.max(0, this.nowProvider() - record.updatedAtMs);
+      if (ageMs > LOCATION_HARD_STALE_MAX_AGE_MS) {
+        return null;
+      }
+      return record;
+    } catch (error) {
+      this.handleError('getDriverLocation', error);
+    }
+  }
+
   public async getDriverLocationFreshness(driverId: string): Promise<{
     hasLocation: boolean;
     ageMs?: number;

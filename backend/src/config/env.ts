@@ -35,6 +35,14 @@ export interface EnvConfig {
   r2Region?: string;
   kycMaxFileSizeBytes?: number;
   kycSignedUrlTtlSeconds?: number;
+  socketAdapterMode: 'single-instance' | 'redis-pubsub';
+  redisPubSubUrl?: string;
+  dispatchSweepIntervalMs: number;
+  outboxSweepIntervalMs: number;
+  outboxMaxAttempts: number;
+  outboxRetryBaseDelayMs: number;
+  outboxLockTtlMs: number;
+  locationBroadcastIntervalMs: number;
 }
 
 export interface ParseEnvOptions {
@@ -176,6 +184,36 @@ const envSchema = z.object({
     .min(30)
     .max(600)
     .default(120),
+  SOCKET_ADAPTER_MODE: z
+    .enum(['single-instance', 'redis-pubsub'])
+    .default('single-instance'),
+  REDIS_PUBSUB_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .refine(
+        (url) =>
+          (url.startsWith('redis://') || url.startsWith('rediss://')) &&
+          !url.includes('<your-redis-pubsub-endpoint>'),
+        {
+          message:
+            'REDIS_PUBSUB_URL must start with redis:// or rediss:// and exclude template placeholders',
+        },
+      )
+      .optional(),
+  ),
+  DISPATCH_SWEEP_INTERVAL_MS: z.coerce.number().int().min(200).max(60000).default(2000),
+  OUTBOX_SWEEP_INTERVAL_MS: z.coerce.number().int().min(200).max(300000).default(5000),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(10),
+  OUTBOX_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(500).max(60000).default(5000),
+  OUTBOX_LOCK_TTL_MS: z.coerce.number().int().min(5000).max(300000).default(30000),
+  LOCATION_BROADCAST_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(60000)
+    .default(30000),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -259,6 +297,18 @@ export function parseEnvConfig(
     );
   }
 
+  if (data.NODE_ENV === 'production' && data.REDIS_PUBSUB_URL?.startsWith('redis://')) {
+    throw new Error(
+      'Invalid environment configuration: REDIS_PUBSUB_URL must use rediss:// (TLS) in production',
+    );
+  }
+
+  if (data.SOCKET_ADAPTER_MODE === 'redis-pubsub' && !data.REDIS_PUBSUB_URL) {
+    throw new Error(
+      'Invalid environment configuration: SOCKET_ADAPTER_MODE=redis-pubsub requires REDIS_PUBSUB_URL because Upstash REST does not support Socket.IO Pub/Sub streams',
+    );
+  }
+
   const requireInfra = options.requireInfrastructure ?? data.NODE_ENV === 'production';
   if (requireInfra) {
     const missing: string[] = [];
@@ -311,6 +361,14 @@ export function parseEnvConfig(
     r2Region: data.R2_REGION,
     kycMaxFileSizeBytes: data.KYC_MAX_FILE_SIZE_BYTES,
     kycSignedUrlTtlSeconds: data.KYC_SIGNED_URL_TTL_SECONDS,
+    socketAdapterMode: data.SOCKET_ADAPTER_MODE,
+    redisPubSubUrl: data.REDIS_PUBSUB_URL,
+    dispatchSweepIntervalMs: data.DISPATCH_SWEEP_INTERVAL_MS,
+    outboxSweepIntervalMs: data.OUTBOX_SWEEP_INTERVAL_MS,
+    outboxMaxAttempts: data.OUTBOX_MAX_ATTEMPTS,
+    outboxRetryBaseDelayMs: data.OUTBOX_RETRY_BASE_DELAY_MS,
+    outboxLockTtlMs: data.OUTBOX_LOCK_TTL_MS,
+    locationBroadcastIntervalMs: data.LOCATION_BROADCAST_INTERVAL_MS,
   };
 }
 

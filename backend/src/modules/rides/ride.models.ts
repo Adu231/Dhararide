@@ -127,6 +127,9 @@ export interface RideCompletionOutboxDocument {
   finalFare: number;
   status: CompletionOutboxStatus;
   attempts: number;
+  nextRetryAt?: Date;
+  lockedUntil?: Date;
+  lockedBy?: string;
   lastError?: string;
   syncedAt?: Date;
   createdAt: Date;
@@ -429,11 +432,14 @@ const rideCompletionOutboxSchema = new Schema<RideCompletionOutboxDocument>(
     finalFare: { type: Number, required: true, min: 0 },
     status: {
       type: String,
-      enum: ['pending', 'completed', 'failed'],
+      enum: ['pending', 'completed', 'failed', 'exhausted'],
       required: true,
       default: 'pending',
     },
     attempts: { type: Number, required: true, default: 0 },
+    nextRetryAt: { type: Date, required: false },
+    lockedUntil: { type: Date, required: false },
+    lockedBy: { type: String, required: false, maxlength: 120 },
     lastError: { type: String, required: false, maxlength: 500 },
     syncedAt: { type: Date, required: false },
   },
@@ -443,7 +449,7 @@ const rideCompletionOutboxSchema = new Schema<RideCompletionOutboxDocument>(
   },
 );
 
-rideCompletionOutboxSchema.index({ status: 1, updatedAt: 1 });
+rideCompletionOutboxSchema.index({ status: 1, nextRetryAt: 1, updatedAt: 1 });
 
 export interface RideDbModels {
   Ride: Model<RideDocument>;

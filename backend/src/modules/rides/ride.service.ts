@@ -28,7 +28,15 @@ import {
   type RideLocationPoint,
   type RideRecord,
 } from './ride.types';
-import { type RideRedisStore } from './rideRedisStore';
+import {
+  type LiveDriverLocationRecord,
+  LOCATION_HARD_STALE_MAX_AGE_MS,
+  type RideRedisStore,
+} from './rideRedisStore';
+import {
+  NoopRealtimeRideNotifier,
+  type RealtimeRideNotifier,
+} from '../../realtime/socketEvents';
 
 export const DISPATCH_BATCH_SIZE = 4;
 export const DISPATCH_BATCH_WINDOW_SECONDS = 15;
@@ -36,6 +44,15 @@ export const ARRIVAL_CODE_TTL_SECONDS = 120;
 export const ARRIVAL_CODE_MAX_ATTEMPTS = 5;
 export const SUSPICIOUS_CANCELLATION_THRESHOLD = 3;
 export const SUSPICIOUS_CANCELLATION_WINDOW_HOURS = 24;
+export const DEFAULT_LOCATION_BROADCAST_INTERVAL_MS = 30_000;
+
+export interface LiveLocationUpdateResult extends LiveDriverLocationRecord {
+  broadcasted: boolean;
+  broadcastReason?:
+    | 'no_active_ride'
+    | 'duplicate_coordinates'
+    | 'throttled_interval';
+}
 
 export interface RideServiceConfig {
   otpHashSecret?: string;
@@ -44,6 +61,7 @@ export interface RideServiceConfig {
   arrivalCodeTtlSeconds?: number;
   suspiciousCancelThreshold?: number;
   suspiciousCancelWindowHours?: number;
+  locationBroadcastIntervalMs?: number;
   nowProvider?: () => number;
 }
 
@@ -53,6 +71,7 @@ export class RideService {
   private readonly profileBridge: ProfileRideBridge;
   private readonly driverService: DriverService;
   private readonly adminAlertNotifier: AdminAlertNotifier;
+  private readonly realtimeNotifier: RealtimeRideNotifier;
   private readonly logger: Logger;
   private readonly otpHashSecret?: string;
   private readonly batchSize: number;
@@ -60,7 +79,17 @@ export class RideService {
   private readonly arrivalCodeTtlSeconds: number;
   private readonly suspiciousCancelThreshold: number;
   private readonly suspiciousCancelWindowHours: number;
+  private readonly locationBroadcastIntervalMs: number;
   private readonly nowProvider: () => number;
+  private readonly lastLocationBroadcasts = new Map<
+    string,
+    {
+      rideId: string;
+      latitude: number;
+      longitude: number;
+      broadcastAtMs: number;
+    }
+  >();
 
   constructor(options: {
     rideRepo: RideRepository;
@@ -68,6 +97,7 @@ export class RideService {
     profileBridge: ProfileRideBridge;
     driverService: DriverService;
     adminAlertNotifier: AdminAlertNotifier;
+    realtimeNotifier?: RealtimeRideNotifier;
     logger: Logger;
     config: RideServiceConfig;
   }) {
@@ -76,6 +106,8 @@ export class RideService {
     this.profileBridge = options.profileBridge;
     this.driverService = options.driverService;
     this.adminAlertNotifier = options.adminAlertNotifier;
+    this.realtimeNotifier =
+      options.realtimeNotifier ?? new NoopRealtimeRideNotifier();
     this.logger = options.logger;
     this.otpHashSecret = options.config.otpHashSecret;
     this.batchSize = options.config.batchSize ?? DISPATCH_BATCH_SIZE;
@@ -87,7 +119,28 @@ export class RideService {
       options.config.suspiciousCancelThreshold ?? SUSPICIOUS_CANCELLATION_THRESHOLD;
     this.suspiciousCancelWindowHours =
       options.config.suspiciousCancelWindowHours ?? SUSPICIOUS_CANCELLATION_WINDOW_HOURS;
+    this.locationBroadcastIntervalMs =
+      options.config.locationBroadcastIntervalMs ??
+      DEFAULT_LOCATION_BROADCAST_INTERVAL_MS;
     this.nowProvider = options.config.nowProvider ?? (() => Date.now());
+  }
+
+  private async safeNotify(
+    operation: string,
+    emitFn: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await emitFn();
+    } catch (error) {
+      const reason =
+        error instanceof Error
+          ? sanitizeLogString(error.message)
+          : 'Realtime emit error';
+      this.logger.warn('Non-fatal realtime notification error', {
+        operation,
+        reason,
+      });
+    }
   }
 
   private requireOtpSecret(): string {
@@ -123,7 +176,20 @@ export class RideService {
     auth: AuthenticatedRequestContext;
     latitude: number;
     longitude: number;
-  }) {
+    recordedAtMs?: number;
+  }): Promise<LiveLocationUpdateResult> {
+    const nowMs = this.nowProvider();
+    if (
+      params.recordedAtMs !== undefined &&
+      nowMs - params.recordedAtMs > LOCATION_HARD_STALE_MAX_AGE_MS
+    ) {
+      throw new AppError(
+        'Location update is older than the 60-second staleness cutoff.',
+        400,
+        'STALE_LOCATION_REJECTED',
+      );
+    }
+
     const driver = await this.driverService.assertApprovedDriverForOnlineOperations(
       params.auth.userId,
     );
@@ -134,12 +200,69 @@ export class RideService {
         'DRIVER_OFFLINE',
       );
     }
-    return this.rideRedisStore.updateDriverLocation({
+
+    const stored = await this.rideRedisStore.updateDriverLocation({
       driverId: driver.id,
       userId: driver.userId,
       latitude: params.latitude,
       longitude: params.longitude,
     });
+
+    const activeRide = await this.rideRepo.findActiveRideForDriverUser(
+      driver.userId,
+    );
+    if (!activeRide) {
+      return {
+        ...stored,
+        broadcasted: false,
+        broadcastReason: 'no_active_ride',
+      };
+    }
+
+    const previous = this.lastLocationBroadcasts.get(driver.id);
+    if (previous && previous.rideId === activeRide.id) {
+      const sameCoordinates =
+        Math.abs(stored.latitude - previous.latitude) < 1e-5 &&
+        Math.abs(stored.longitude - previous.longitude) < 1e-5;
+      if (sameCoordinates) {
+        return {
+          ...stored,
+          broadcasted: false,
+          broadcastReason: 'duplicate_coordinates',
+        };
+      }
+      if (nowMs - previous.broadcastAtMs < this.locationBroadcastIntervalMs) {
+        return {
+          ...stored,
+          broadcasted: false,
+          broadcastReason: 'throttled_interval',
+        };
+      }
+    }
+
+    this.lastLocationBroadcasts.set(driver.id, {
+      rideId: activeRide.id,
+      latitude: stored.latitude,
+      longitude: stored.longitude,
+      broadcastAtMs: nowMs,
+    });
+
+    await this.safeNotify('driver_location', () =>
+      this.realtimeNotifier.emitDriverLocationToCustomer({
+        rideId: activeRide.id,
+        customerId: activeRide.customerUserId,
+        driverId: driver.id,
+        latitude: stored.latitude,
+        longitude: stored.longitude,
+        h3Index: stored.h3Index,
+        timestamp: new Date(stored.updatedAtMs).toISOString(),
+      }),
+    );
+
+    return {
+      ...stored,
+      broadcasted: true,
+    };
   }
 
   private async dispatchNextBatch(
@@ -151,6 +274,11 @@ export class RideService {
       pickupLatitude: ride.pickup.latitude,
       pickupLongitude: ride.pickup.longitude,
     });
+
+    const distanceByDriverId = new Map<string, number>();
+    for (const candidate of nearby) {
+      distanceByDriverId.set(candidate.driverId, candidate.distanceKm);
+    }
 
     const excludedSet = new Set(excludedDriverIds);
     const filteredCandidateIds = nearby
@@ -187,6 +315,14 @@ export class RideService {
       this.logger.info('No eligible drivers remaining; marked ride unavailable', {
         rideId: ride.id,
       });
+      await this.safeNotify('no_driver_available', () =>
+        this.realtimeNotifier.emitCustomerRideStatus({
+          rideId: updated.id,
+          customerUserId: updated.customerUserId,
+          status: updated.status,
+          timestamp: new Date(this.nowProvider()).toISOString(),
+        }),
+      );
       return { ride: updated, batch: null };
     }
 
@@ -210,6 +346,36 @@ export class RideService {
       batchNumber: batch.batchNumber,
       driverCount: batch.driverIds.length,
     });
+
+    const driverDistancesKm: Record<string, number> = {};
+    for (const driverId of batch.driverIds) {
+      const dKm = distanceByDriverId.get(driverId);
+      if (dKm !== undefined) {
+        driverDistancesKm[driverId] = dKm;
+      }
+    }
+
+    await Promise.all([
+      this.safeNotify('dispatch_batch', () =>
+        this.realtimeNotifier.emitDispatchBatch({
+          ride: refreshedRide,
+          batch,
+          driverView: toDriverRideView(refreshedRide),
+          responseWindowSeconds: this.batchWindowSeconds,
+          driverDistancesKm,
+        }),
+      ),
+      this.safeNotify('dispatch_customer_status', () =>
+        this.realtimeNotifier.emitCustomerRideStatus({
+          rideId: refreshedRide.id,
+          customerUserId: refreshedRide.customerUserId,
+          status: refreshedRide.status,
+          batchNumber: batch.batchNumber,
+          nextBatchDispatched: batch.batchNumber > 1,
+          timestamp: dispatchedAt.toISOString(),
+        }),
+      ),
+    ]);
 
     return { ride: refreshedRide, batch };
   }
@@ -257,6 +423,16 @@ export class RideService {
     if (!closed) {
       return (await this.rideRepo.findRideById(ride.id)) ?? ride;
     }
+
+    await this.safeNotify('dispatch_batch_expired', () =>
+      this.realtimeNotifier.emitDispatchExpired({
+        rideId: ride.id,
+        batchNumber: activeBatch.batchNumber,
+        driverUserIds: activeBatch.driverUserIds,
+        reason: allDeclined ? 'declined' : 'expired',
+        expiredAt: new Date(nowMs).toISOString(),
+      }),
+    );
 
     const latestRide = (await this.rideRepo.findRideById(ride.id)) ?? ride;
     if (latestRide.status !== 'searching') {
@@ -648,6 +824,25 @@ export class RideService {
     );
     await this.rideRedisStore.removeRideOfferFromDrivers(ride.id, cleanupDrivers);
 
+    const otherBatchDriverUserIds = activeBatch.driverUserIds.filter(
+      (uid) => uid !== driver.userId,
+    );
+    await Promise.all([
+      this.safeNotify('driver_accepted', () =>
+        this.realtimeNotifier.emitDriverAccepted({ ride: assignedRide }),
+      ),
+      this.safeNotify('batch_superseded_on_accept', () =>
+        this.realtimeNotifier.emitDispatchExpired({
+          rideId: assignedRide.id,
+          batchNumber: activeBatch.batchNumber,
+          driverUserIds: otherBatchDriverUserIds,
+          reason: 'accepted_by_other',
+          expiredAt:
+            assignedRide.acceptedAt ?? new Date(this.nowProvider()).toISOString(),
+        }),
+      ),
+    ]);
+
     const view = toDriverRideView(assignedRide);
     if (params.idempotencyKey) {
       await this.rideRedisStore.saveIdempotencyRecord(
@@ -777,6 +972,13 @@ export class RideService {
         'INVALID_STATUS_TRANSITION',
       );
     }
+
+    await this.safeNotify('driver_arrived', () =>
+      this.realtimeNotifier.emitDriverArrived({
+        ride: updated,
+        timestamp: updated.arrivedAt ?? new Date(nowMs).toISOString(),
+      }),
+    );
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -933,6 +1135,14 @@ export class RideService {
     }
 
     await this.rideRedisStore.deleteArrivalCode(ride.id);
+    await this.safeNotify('arrival_code_verified', () =>
+      this.realtimeNotifier.emitArrivalCodeVerified({
+        ride: updated,
+        verifiedAt:
+          updated.arrivalCodeVerifiedAt ??
+          new Date(this.nowProvider()).toISOString(),
+      }),
+    );
     return toDriverRideView(updated);
   }
 
@@ -992,6 +1202,10 @@ export class RideService {
         'INVALID_STATUS_TRANSITION',
       );
     }
+
+    await this.safeNotify('ride_started', () =>
+      this.realtimeNotifier.emitRideStarted({ ride: updated }),
+    );
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -1094,6 +1308,12 @@ export class RideService {
         }
       } else {
         completedRide = transitioned;
+        if (completedRide.driverId) {
+          this.lastLocationBroadcasts.delete(completedRide.driverId);
+        }
+        await this.safeNotify('ride_completed', () =>
+          this.realtimeNotifier.emitRideCompleted({ ride: completedRide }),
+        );
       }
     } else {
       throw new AppError(
@@ -1208,6 +1428,35 @@ export class RideService {
       this.rideRedisStore.deleteArrivalCode(ride.id),
     ]);
 
+    if (cancelled.driverId) {
+      this.lastLocationBroadcasts.delete(cancelled.driverId);
+    }
+
+    await Promise.all([
+      this.safeNotify('ride_cancelled', () =>
+        this.realtimeNotifier.emitRideCancelled({
+          ride: cancelled,
+          actorRole,
+          actorUserId: params.auth.userId,
+          reasonCode: params.reasonCode?.trim() || undefined,
+          reason: cleanReason,
+        }),
+      ),
+      activeBatch && activeBatch.driverUserIds.length > 0
+        ? this.safeNotify('batch_cancelled', () =>
+            this.realtimeNotifier.emitDispatchExpired({
+              rideId: cancelled.id,
+              batchNumber: activeBatch.batchNumber,
+              driverUserIds: activeBatch.driverUserIds,
+              reason: 'cancelled',
+              expiredAt:
+                cancelled.cancelledAt ??
+                new Date(this.nowProvider()).toISOString(),
+            }),
+          )
+        : Promise.resolve(),
+    ]);
+
     const windowStart = new Date(
       this.nowProvider() - this.suspiciousCancelWindowHours * 60 * 60 * 1000,
     );
@@ -1217,15 +1466,19 @@ export class RideService {
     );
 
     if (cancellationsInWindow >= this.suspiciousCancelThreshold) {
-      await this.adminAlertNotifier.notifySuspiciousCancellations({
-        type: 'suspicious_cancellations',
+      const alert = {
+        type: 'suspicious_cancellations' as const,
         actorUserId: params.auth.userId,
         actorRole,
         rideId: ride.id,
         cancellationsInWindow,
         windowHours: this.suspiciousCancelWindowHours,
         createdAt: new Date(this.nowProvider()).toISOString(),
-      });
+      };
+      await this.adminAlertNotifier.notifySuspiciousCancellations(alert);
+      await this.safeNotify('admin_suspicious_cancellation', () =>
+        this.realtimeNotifier.emitAdminSuspiciousCancellationAlert(alert),
+      );
     }
 
     const view =
@@ -1247,6 +1500,122 @@ export class RideService {
     }
 
     return view;
+  }
+
+  public async processExpiredDispatchBatches(limit = 25): Promise<{
+    scanned: number;
+    advanced: number;
+  }> {
+    const now = new Date(this.nowProvider());
+    const expiredRideIds = await this.rideRepo.findExpiredActiveBatchRideIds(
+      now,
+      Math.max(1, limit),
+    );
+    let advanced = 0;
+
+    for (const rideId of expiredRideIds) {
+      const ride = await this.rideRepo.findRideById(rideId);
+      if (!ride || ride.status !== 'searching') {
+        continue;
+      }
+      const prevBatch = ride.activeBatchNumber;
+      const updated = await this.advanceDispatchIfExpired(
+        ride,
+        `worker-dispatch:${rideId}`,
+      );
+      if (
+        updated.activeBatchNumber !== prevBatch ||
+        updated.status !== 'searching'
+      ) {
+        advanced += 1;
+      }
+    }
+
+    return { scanned: expiredRideIds.length, advanced };
+  }
+
+  public async processPendingCompletionOutboxes(options: {
+    workerId: string;
+    maxAttempts: number;
+    retryBaseDelayMs: number;
+    lockTtlMs: number;
+    limit?: number;
+  }): Promise<{
+    claimed: number;
+    completed: number;
+    failed: number;
+    exhausted: number;
+  }> {
+    const nowMs = this.nowProvider();
+    const claimed = await this.rideRepo.claimPendingCompletionOutboxes({
+      now: new Date(nowMs),
+      lockUntil: new Date(nowMs + options.lockTtlMs),
+      workerId: options.workerId,
+      maxAttempts: options.maxAttempts,
+      limit: options.limit ?? 20,
+    });
+
+    let completed = 0;
+    let failed = 0;
+    let exhausted = 0;
+
+    for (const outbox of claimed) {
+      try {
+        await this.profileBridge.incrementLifetimeCounters({
+          rideId: outbox.rideId,
+          customerUserId: outbox.customerUserId,
+          driverId: outbox.driverId,
+          driverUserId: outbox.driverUserId,
+          finalFare: outbox.finalFare,
+        });
+        await this.rideRepo.markCompletionOutboxCompleted(
+          outbox.rideId,
+          new Date(this.nowProvider()),
+        );
+        completed += 1;
+      } catch (error) {
+        const safeMsg =
+          error instanceof Error
+            ? sanitizeLogString(error.message)
+            : 'Outbox counter sync failed';
+        const nextAttempts = outbox.attempts + 1;
+        const isExhausted = nextAttempts >= options.maxAttempts;
+        const backoffMs = Math.min(
+          300_000,
+          options.retryBaseDelayMs * Math.pow(2, outbox.attempts),
+        );
+        await this.rideRepo.recordCompletionOutboxFailure(
+          outbox.rideId,
+          safeMsg,
+          {
+            exhausted: isExhausted,
+            nextRetryAt: isExhausted
+              ? undefined
+              : new Date(this.nowProvider() + backoffMs),
+          },
+        );
+        if (isExhausted) {
+          exhausted += 1;
+          this.logger.error(
+            'Completion outbox exhausted max retry attempts; manual inspection required',
+            {
+              rideId: outbox.rideId,
+              attempts: nextAttempts,
+              reason: safeMsg,
+            },
+          );
+        } else {
+          failed += 1;
+        }
+      }
+    }
+
+    return {
+      claimed: claimed.length,
+      completed,
+      failed,
+      exhausted,
+    };
   }
 }
 
