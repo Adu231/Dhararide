@@ -16,6 +16,16 @@ export interface EnvConfig {
   corsAllowedOrigins: string[];
   logLevel: LogLevel;
   requestLoggingEnabled: boolean;
+  jwtAccessSecret?: string;
+  jwtRefreshSecret?: string;
+  otpHashSecret?: string;
+  accessTokenTtlSeconds: number;
+  refreshTokenTtlSeconds: number;
+  otpTtlSeconds: number;
+  otpResendCooldownSeconds: number;
+  otpMaxAttempts: number;
+  adminStepUpTtlSeconds: number;
+  smsGatewayEnabled: boolean;
 }
 
 export interface ParseEnvOptions {
@@ -59,6 +69,18 @@ const httpsUrlSchema = z.preprocess(
     .optional(),
 );
 
+const secretSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z
+    .string()
+    .trim()
+    .min(32, 'Secret must be at least 32 characters long')
+    .refine((value) => !value.includes('<replace-with'), {
+      message: 'Secret must not contain template placeholders',
+    })
+    .optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -86,6 +108,19 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value === undefined || value.trim().toLowerCase() !== 'false'),
+  JWT_ACCESS_SECRET: secretSchema,
+  JWT_REFRESH_SECRET: secretSchema,
+  OTP_HASH_SECRET: secretSchema,
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(7776000).default(2592000),
+  OTP_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
+  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(30),
+  OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+  ADMIN_STEP_UP_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  SMS_GATEWAY_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim().toLowerCase() === 'true'),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -147,6 +182,9 @@ export function parseEnvConfig(
     if (!data.UPSTASH_REDIS_REST_URL) missing.push('UPSTASH_REDIS_REST_URL');
     if (!data.UPSTASH_REDIS_REST_TOKEN) missing.push('UPSTASH_REDIS_REST_TOKEN');
     if (corsAllowedOrigins.length === 0) missing.push('CORS_ALLOWED_ORIGINS');
+    if (!data.JWT_ACCESS_SECRET) missing.push('JWT_ACCESS_SECRET');
+    if (!data.JWT_REFRESH_SECRET) missing.push('JWT_REFRESH_SECRET');
+    if (!data.OTP_HASH_SECRET) missing.push('OTP_HASH_SECRET');
 
     if (missing.length > 0) {
       throw new Error(
@@ -169,6 +207,16 @@ export function parseEnvConfig(
     corsAllowedOrigins,
     logLevel: data.LOG_LEVEL,
     requestLoggingEnabled: data.REQUEST_LOGGING_ENABLED,
+    jwtAccessSecret: data.JWT_ACCESS_SECRET,
+    jwtRefreshSecret: data.JWT_REFRESH_SECRET,
+    otpHashSecret: data.OTP_HASH_SECRET,
+    accessTokenTtlSeconds: data.ACCESS_TOKEN_TTL_SECONDS,
+    refreshTokenTtlSeconds: data.REFRESH_TOKEN_TTL_SECONDS,
+    otpTtlSeconds: data.OTP_TTL_SECONDS,
+    otpResendCooldownSeconds: data.OTP_RESEND_COOLDOWN_SECONDS,
+    otpMaxAttempts: data.OTP_MAX_ATTEMPTS,
+    adminStepUpTtlSeconds: data.ADMIN_STEP_UP_TTL_SECONDS,
+    smsGatewayEnabled: data.SMS_GATEWAY_ENABLED,
   };
 }
 

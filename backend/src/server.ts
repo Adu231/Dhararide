@@ -3,6 +3,10 @@ import { createApp } from './app';
 import { loadEnvConfig } from './config/env';
 import { DatabaseConnectionManager } from './database/connectionManager';
 import { createLogger, sanitizeLogString } from './logs/logger';
+import { createAuthModule } from './modules/auth';
+import { MongooseAuthRepository } from './modules/auth/auth.repository';
+import { RedisOtpStore } from './modules/auth/otpRedisStore';
+import { UnconfiguredSmsGatewayAdapter } from './modules/auth/smsGateway';
 import { RedisClientManager } from './redis/redisClient';
 
 async function bootstrap(): Promise<void> {
@@ -21,6 +25,17 @@ async function bootstrap(): Promise<void> {
     logger,
   });
 
+  const authModule = createAuthModule({
+    env,
+    logger,
+    authRepo: new MongooseAuthRepository(() => databaseManager.getProfileConnection()),
+    otpStore: new RedisOtpStore({
+      getRedisClient: () => redisManager.getCommandClient(),
+      logger,
+    }),
+    smsGateway: new UnconfiguredSmsGatewayAdapter(),
+  });
+
   const app = createApp({
     env,
     logger,
@@ -28,6 +43,7 @@ async function bootstrap(): Promise<void> {
       getDatabaseHealthSnapshots: () => databaseManager.getHealthSnapshots(),
       verifyRedisConnection: () => redisManager.verifyConnection(),
     },
+    authModule,
   });
 
   const server = http.createServer(app);

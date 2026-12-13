@@ -9,6 +9,19 @@ export interface RedisPingClient {
   ping(): Promise<string>;
 }
 
+export interface RedisCommandClient extends RedisPingClient {
+  get<TData = string>(key: string): Promise<TData | null>;
+  set(
+    key: string,
+    value: string,
+    options?: { ex?: number },
+  ): Promise<string | null>;
+  del(...keys: string[]): Promise<number>;
+  incr(key: string): Promise<number>;
+  expire(key: string, seconds: number): Promise<number>;
+  ttl(key: string): Promise<number>;
+}
+
 export interface RedisClientManagerOptions {
   restUrl?: string;
   restToken?: string;
@@ -51,6 +64,24 @@ export class RedisClientManager {
 
   public getClient(): RedisPingClient | null {
     return this.client;
+  }
+
+  public getCommandClient(): RedisCommandClient | null {
+    if (!this.client) {
+      return null;
+    }
+    const candidate = this.client as Partial<RedisCommandClient>;
+    if (
+      typeof candidate.get === 'function' &&
+      typeof candidate.set === 'function' &&
+      typeof candidate.del === 'function' &&
+      typeof candidate.incr === 'function' &&
+      typeof candidate.expire === 'function' &&
+      typeof candidate.ttl === 'function'
+    ) {
+      return candidate as RedisCommandClient;
+    }
+    return null;
   }
 
   public getStatus(): DependencyStatusState {

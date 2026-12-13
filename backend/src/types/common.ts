@@ -28,10 +28,33 @@ export interface ApiErrorResponse {
   requestId?: string;
 }
 
+export interface AuthenticatedRequestContext {
+  userId: string;
+  role: 'customer' | 'driver' | 'admin';
+  sessionId: string;
+  familyId: string;
+  deviceHash?: string;
+  amr: Array<'otp' | 'pwd'>;
+  stepUpAt?: number;
+  user: {
+    id: string;
+    name: string;
+    phone: string;
+    email?: string;
+    role: 'customer' | 'driver' | 'admin';
+    language: 'en' | 'mr';
+    profileImage?: string;
+    isSuspended: boolean;
+    totalRides: number;
+    createdAt: string;
+  };
+}
+
 declare global {
   namespace Express {
     interface Request {
       requestId?: string;
+      auth?: AuthenticatedRequestContext;
     }
   }
 }

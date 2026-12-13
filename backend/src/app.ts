@@ -6,6 +6,7 @@ import { createErrorHandler } from './middleware/errorHandler';
 import { notFoundHandler } from './middleware/notFoundHandler';
 import { requestIdMiddleware } from './middleware/requestId';
 import { createRequestLoggerMiddleware } from './middleware/requestLogger';
+import { type AuthModule } from './modules/auth';
 import { type HealthDependencyProvider } from './modules/health/health.types';
 import { createApiV1Router } from './routes';
 import { AppError } from './utils/appError';
@@ -14,10 +15,11 @@ export interface CreateAppOptions {
   env: EnvConfig;
   logger: Logger;
   healthDependencyProvider: HealthDependencyProvider;
+  authModule?: AuthModule;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, healthDependencyProvider } = options;
+  const { env, logger, healthDependencyProvider, authModule } = options;
   const app = express();
 
   app.disable('x-powered-by');
@@ -66,8 +68,14 @@ export function createApp(options: CreateAppOptions): Express {
       environment: env.nodeEnv,
       apiVersion: env.apiVersion,
       healthDependencyProvider,
+      authModule,
     }),
   );
+
+  // Admin Panel compatibility mount (/api/admin/auth/*)
+  if (authModule) {
+    app.use(`${env.apiBasePath}/admin/auth`, authModule.adminAuthRouter);
+  }
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
