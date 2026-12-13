@@ -9,6 +9,7 @@ import { createRequestLoggerMiddleware } from './middleware/requestLogger';
 import { type AuthModule } from './modules/auth';
 import { type DriverModule } from './modules/drivers';
 import { type HealthDependencyProvider } from './modules/health/health.types';
+import { type RideModule } from './modules/rides';
 import { createApiV1Router } from './routes';
 import { AppError } from './utils/appError';
 
@@ -18,10 +19,11 @@ export interface CreateAppOptions {
   healthDependencyProvider: HealthDependencyProvider;
   authModule?: AuthModule;
   driverModule?: DriverModule;
+  rideModule?: RideModule;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, healthDependencyProvider, authModule, driverModule } = options;
+  const { env, logger, healthDependencyProvider, authModule, driverModule, rideModule } = options;
   const app = express();
 
   app.disable('x-powered-by');
@@ -61,6 +63,7 @@ export function createApp(options: CreateAppOptions): Express {
       'Authorization',
       'X-Request-Id',
       'X-Device-Fingerprint',
+      'Idempotency-Key',
     ],
     exposedHeaders: ['X-Request-Id'],
   };
@@ -77,6 +80,7 @@ export function createApp(options: CreateAppOptions): Express {
       healthDependencyProvider,
       authModule,
       driverModule,
+      rideModule,
     }),
   );
 

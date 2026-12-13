@@ -1,0 +1,1186 @@
+import { type Logger } from '../../logs/logger';
+import { type AuthenticatedRequestContext } from '../../types/common';
+import { AppError } from '../../utils/appError';
+import {
+  generateNumericOtp,
+  hashOtp,
+  sha256Hex,
+  verifyOtpDigest,
+} from '../auth/cryptoService';
+import { type DriverService } from '../drivers/driver.service';
+import { calculateServerFare } from './fareService';
+import { haversineDistanceKm } from './h3Spatial';
+import {
+  type AdminAlertNotifier,
+  type ProfileRideBridge,
+} from './profileBridge';
+import {
+  type DispatchDriverSnapshot,
+  type RideRepository,
+  toCustomerRideView,
+  toDriverRideView,
+} from './ride.repository';
+import {
+  type CustomerRideViewDto,
+  type DriverRideViewDto,
+  type PaymentMethod,
+  type RideDispatchBatchRecord,
+  type RideLocationPoint,
+  type RideRecord,
+} from './ride.types';
+import { type RideRedisStore } from './rideRedisStore';
+
+export const DISPATCH_BATCH_SIZE = 4;
+export const DISPATCH_BATCH_WINDOW_SECONDS = 15;
+export const ARRIVAL_CODE_TTL_SECONDS = 120;
+export const ARRIVAL_CODE_MAX_ATTEMPTS = 5;
+export const SUSPICIOUS_CANCELLATION_THRESHOLD = 3;
+export const SUSPICIOUS_CANCELLATION_WINDOW_HOURS = 24;
+
+export interface RideServiceConfig {
+  otpHashSecret?: string;
+  batchSize?: number;
+  batchWindowSeconds?: number;
+  arrivalCodeTtlSeconds?: number;
+  suspiciousCancelThreshold?: number;
+  suspiciousCancelWindowHours?: number;
+  nowProvider?: () => number;
+}
+
+export class RideService {
+  private readonly rideRepo: RideRepository;
+  private readonly rideRedisStore: RideRedisStore;
+  private readonly profileBridge: ProfileRideBridge;
+  private readonly driverService: DriverService;
+  private readonly adminAlertNotifier: AdminAlertNotifier;
+  private readonly logger: Logger;
+  private readonly otpHashSecret?: string;
+  private readonly batchSize: number;
+  private readonly batchWindowSeconds: number;
+  private readonly arrivalCodeTtlSeconds: number;
+  private readonly suspiciousCancelThreshold: number;
+  private readonly suspiciousCancelWindowHours: number;
+  private readonly nowProvider: () => number;
+
+  constructor(options: {
+    rideRepo: RideRepository;
+    rideRedisStore: RideRedisStore;
+    profileBridge: ProfileRideBridge;
+    driverService: DriverService;
+    adminAlertNotifier: AdminAlertNotifier;
+    logger: Logger;
+    config: RideServiceConfig;
+  }) {
+    this.rideRepo = options.rideRepo;
+    this.rideRedisStore = options.rideRedisStore;
+    this.profileBridge = options.profileBridge;
+    this.driverService = options.driverService;
+    this.adminAlertNotifier = options.adminAlertNotifier;
+    this.logger = options.logger;
+    this.otpHashSecret = options.config.otpHashSecret;
+    this.batchSize = options.config.batchSize ?? DISPATCH_BATCH_SIZE;
+    this.batchWindowSeconds =
+      options.config.batchWindowSeconds ?? DISPATCH_BATCH_WINDOW_SECONDS;
+    this.arrivalCodeTtlSeconds =
+      options.config.arrivalCodeTtlSeconds ?? ARRIVAL_CODE_TTL_SECONDS;
+    this.suspiciousCancelThreshold =
+      options.config.suspiciousCancelThreshold ?? SUSPICIOUS_CANCELLATION_THRESHOLD;
+    this.suspiciousCancelWindowHours =
+      options.config.suspiciousCancelWindowHours ?? SUSPICIOUS_CANCELLATION_WINDOW_HOURS;
+    this.nowProvider = options.config.nowProvider ?? (() => Date.now());
+  }
+
+  private requireOtpSecret(): string {
+    if (!this.otpHashSecret) {
+      throw new AppError(
+        'Verification security secret is not configured.',
+        503,
+        'AUTH_SECRETS_NOT_CONFIGURED',
+      );
+    }
+    return this.otpHashSecret;
+  }
+
+  private async enforceRateLimit(
+    scope: string,
+    identifier: string,
+    limit: number,
+    windowSeconds: number,
+    message: string,
+  ): Promise<void> {
+    const res = await this.rideRedisStore.consumeRateLimit(
+      scope,
+      identifier,
+      limit,
+      windowSeconds,
+    );
+    if (!res.allowed) {
+      throw new AppError(message, 429, 'RATE_LIMIT_EXCEEDED');
+    }
+  }
+
+  public async updateDriverLiveLocation(params: {
+    auth: AuthenticatedRequestContext;
+    latitude: number;
+    longitude: number;
+  }) {
+    const driver = await this.driverService.assertApprovedDriverForOnlineOperations(
+      params.auth.userId,
+    );
+    if (driver.availability !== 'online') {
+      throw new AppError(
+        'Driver must be online before publishing live dispatch location.',
+        403,
+        'DRIVER_OFFLINE',
+      );
+    }
+    return this.rideRedisStore.updateDriverLocation({
+      driverId: driver.id,
+      userId: driver.userId,
+      latitude: params.latitude,
+      longitude: params.longitude,
+    });
+  }
+
+  private async dispatchNextBatch(
+    ride: RideRecord,
+    excludedDriverIds: string[],
+    requestId?: string,
+  ): Promise<{ ride: RideRecord; batch: RideDispatchBatchRecord | null }> {
+    const nearby = await this.rideRedisStore.findNearbyEligibleLocations({
+      pickupLatitude: ride.pickup.latitude,
+      pickupLongitude: ride.pickup.longitude,
+    });
+
+    const excludedSet = new Set(excludedDriverIds);
+    const filteredCandidateIds = nearby
+      .filter((c) => c.userId !== ride.customerUserId && !excludedSet.has(c.driverId))
+      .map((c) => c.driverId);
+
+    const eligibleProfiles =
+      await this.profileBridge.filterEligibleOnlineApprovedDrivers(
+        filteredCandidateIds,
+      );
+    const eligibleMap = new Map(
+      eligibleProfiles.map((p) => [p.driverId, p] as const),
+    );
+
+    // Preserve H3 geodesic proximity ordering while guaranteeing strictly approved,
+    // online, non-suspended Driver accounts from Profile DB.
+    const rankedBatch: DispatchDriverSnapshot[] = [];
+    for (const id of filteredCandidateIds) {
+      const profile = eligibleMap.get(id);
+      if (profile) {
+        rankedBatch.push(profile);
+        if (rankedBatch.length >= this.batchSize) {
+          break;
+        }
+      }
+    }
+
+    if (rankedBatch.length === 0) {
+      const updated =
+        (await this.rideRepo.markRideNoDriverAvailable({
+          rideId: ride.id,
+          requestId,
+        })) ?? (await this.rideRepo.findRideById(ride.id))!;
+      this.logger.info('No eligible drivers remaining; marked ride unavailable', {
+        rideId: ride.id,
+      });
+      return { ride: updated, batch: null };
+    }
+
+    const nowMs = this.nowProvider();
+    const dispatchedAt = new Date(nowMs);
+    const expiresAt = new Date(nowMs + this.batchWindowSeconds * 1000);
+    const batch = await this.rideRepo.createDispatchBatch({
+      rideId: ride.id,
+      batchNumber: ride.activeBatchNumber + 1,
+      driverIds: rankedBatch.map((d) => d.driverId),
+      driverUserIds: rankedBatch.map((d) => d.userId),
+      dispatchedAt,
+      expiresAt,
+    });
+
+    await this.rideRedisStore.addRideOfferToDrivers(ride.id, batch.driverIds);
+    const refreshedRide = (await this.rideRepo.findRideById(ride.id)) ?? ride;
+
+    this.logger.info('Dispatched ride request batch', {
+      rideId: ride.id,
+      batchNumber: batch.batchNumber,
+      driverCount: batch.driverIds.length,
+    });
+
+    return { ride: refreshedRide, batch };
+  }
+
+  public async advanceDispatchIfExpired(
+    ride: RideRecord,
+    requestId?: string,
+  ): Promise<RideRecord> {
+    if (ride.status !== 'searching') {
+      return ride;
+    }
+
+    const activeBatch = await this.rideRepo.findActiveBatchForRide(ride.id);
+    if (!activeBatch) {
+      const { ride: updated } = await this.dispatchNextBatch(
+        ride,
+        ride.attemptedDriverIds,
+        requestId,
+      );
+      return updated;
+    }
+
+    const nowMs = this.nowProvider();
+    const batchExpiresMs = new Date(activeBatch.expiresAt).getTime();
+    const allDeclined =
+      activeBatch.driverIds.length > 0 &&
+      activeBatch.driverIds.every((id) =>
+        activeBatch.declinedDriverIds.includes(id),
+      );
+
+    if (nowMs < batchExpiresMs && !allDeclined) {
+      return ride;
+    }
+
+    const closed = await this.rideRepo.closeBatchIfStillActive({
+      batchId: activeBatch.id,
+      nextStatus: allDeclined ? 'declined' : 'expired',
+    });
+
+    await this.rideRedisStore.removeRideOfferFromDrivers(
+      ride.id,
+      activeBatch.driverIds,
+    );
+
+    if (!closed) {
+      return (await this.rideRepo.findRideById(ride.id)) ?? ride;
+    }
+
+    const latestRide = (await this.rideRepo.findRideById(ride.id)) ?? ride;
+    if (latestRide.status !== 'searching') {
+      return latestRide;
+    }
+
+    const excluded = Array.from(
+      new Set([...latestRide.attemptedDriverIds, ...activeBatch.driverIds]),
+    );
+    const { ride: nextRide } = await this.dispatchNextBatch(
+      latestRide,
+      excluded,
+      requestId,
+    );
+    return nextRide;
+  }
+
+  public async createRide(params: {
+    auth: AuthenticatedRequestContext;
+    pickup: RideLocationPoint;
+    destination: RideLocationPoint;
+    passengerCount: number;
+    paymentMethod: PaymentMethod;
+    offeredFare?: number;
+    idempotencyKey?: string;
+    ipAddress: string;
+    requestId?: string;
+  }): Promise<{ ride: CustomerRideViewDto; idempotentReplay: boolean }> {
+    await this.enforceRateLimit(
+      'ride_create_ip',
+      params.ipAddress,
+      20,
+      900,
+      'Too many ride booking requests. Please wait and try again.',
+    );
+    await this.enforceRateLimit(
+      'ride_create_user',
+      params.auth.userId,
+      10,
+      900,
+      'Too many ride booking requests for this account.',
+    );
+
+    const payloadDigest = sha256Hex(
+      JSON.stringify({
+        pickup: params.pickup,
+        destination: params.destination,
+        passengerCount: params.passengerCount,
+        paymentMethod: params.paymentMethod,
+        offeredFare: params.offeredFare ?? null,
+      }),
+    );
+
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'create_ride',
+        params.auth.userId,
+        params.idempotencyKey,
+      );
+      if (cached) {
+        if (cached.payloadHash !== payloadDigest) {
+          throw new AppError(
+            'Idempotency key reused with a different ride request payload.',
+            409,
+            'IDEMPOTENCY_CONFLICT',
+          );
+        }
+        return {
+          ride: cached.responseBody as CustomerRideViewDto,
+          idempotentReplay: true,
+        };
+      }
+
+      const existingDbRide = await this.rideRepo.findRideByIdempotencyKey(
+        params.auth.userId,
+        params.idempotencyKey,
+      );
+      if (existingDbRide) {
+        const dto = toCustomerRideView(existingDbRide);
+        return { ride: dto, idempotentReplay: true };
+      }
+    }
+
+    const existingActiveRide = await this.rideRepo.findActiveRideForCustomer(
+      params.auth.userId,
+    );
+    if (existingActiveRide) {
+      throw new AppError(
+        'You already have an active ride. Complete or cancel it before booking another ride.',
+        409,
+        'ACTIVE_RIDE_EXISTS',
+      );
+    }
+
+    const distanceKm = haversineDistanceKm(
+      params.pickup.latitude,
+      params.pickup.longitude,
+      params.destination.latitude,
+      params.destination.longitude,
+    );
+    const fareBreakdown = calculateServerFare(distanceKm);
+
+    const created = await this.rideRepo.createRide({
+      customerUserId: params.auth.userId,
+      customerName: params.auth.user.name,
+      customerPhone: params.auth.user.phone,
+      pickup: params.pickup,
+      destination: params.destination,
+      distanceKm: fareBreakdown.distanceKm,
+      passengerCount: params.passengerCount,
+      suggestedFare: fareBreakdown.cashRoundedFare,
+      customerProposedFare: params.offeredFare,
+      paymentMethod: params.paymentMethod,
+      createIdempotencyKey: params.idempotencyKey,
+      requestId: params.requestId,
+    });
+
+    const { ride: dispatchedRide } = await this.dispatchNextBatch(
+      created,
+      [],
+      params.requestId,
+    );
+
+    const view = toCustomerRideView(dispatchedRide);
+
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'create_ride',
+        params.auth.userId,
+        params.idempotencyKey,
+        {
+          payloadHash: payloadDigest,
+          statusCode: 201,
+          responseBody: view,
+        },
+      );
+    }
+
+    return { ride: view, idempotentReplay: false };
+  }
+
+  public async getRideById(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    requestId?: string;
+  }): Promise<CustomerRideViewDto | DriverRideViewDto> {
+    let ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+
+    const isCustomerOwner = ride.customerUserId === params.auth.userId;
+    const isAssignedDriver = ride.driverUserId === params.auth.userId;
+    if (!isCustomerOwner && !isAssignedDriver) {
+      throw new AppError(
+        'You do not have access to this ride.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+
+    if (ride.status === 'searching') {
+      ride = await this.advanceDispatchIfExpired(ride, params.requestId);
+    }
+
+    if (isCustomerOwner) {
+      let plainCode: string | undefined;
+      if (
+        ride.status === 'driver_arrived' &&
+        !ride.arrivalCodeVerified &&
+        this.otpHashSecret
+      ) {
+        const arrivalRec = await this.rideRedisStore.getArrivalCode(ride.id);
+        if (arrivalRec && this.nowProvider() <= arrivalRec.expiresAtMs) {
+          plainCode =
+            this.rideRedisStore.decryptArrivalCodeForCustomer(
+              arrivalRec.encryptedCodeForCustomer,
+              this.otpHashSecret,
+            ) ?? undefined;
+        }
+      }
+      return toCustomerRideView(ride, plainCode);
+    }
+
+    return toDriverRideView(ride);
+  }
+
+  public async listMyRides(params: {
+    auth: AuthenticatedRequestContext;
+    scope: 'active' | 'archived';
+  }): Promise<Array<CustomerRideViewDto | DriverRideViewDto>> {
+    const participantRole: 'customer' | 'driver' =
+      params.auth.role === 'driver' ? 'driver' : 'customer';
+
+    const rides = await this.rideRepo.listRidesForParticipant({
+      userId: params.auth.userId,
+      role: participantRole,
+      scope: params.scope,
+    });
+
+    if (participantRole === 'driver') {
+      return rides.map(toDriverRideView);
+    }
+    return rides.map((r) => toCustomerRideView(r));
+  }
+
+  public async getDriverPendingRequests(params: {
+    auth: AuthenticatedRequestContext;
+    requestId?: string;
+  }): Promise<{
+    locationRefreshRecommended: boolean;
+    locationStale: boolean;
+    requests: DriverRideViewDto[];
+  }> {
+    const driver = await this.driverService.assertApprovedDriverForOnlineOperations(
+      params.auth.userId,
+    );
+    const freshness = await this.rideRedisStore.getDriverLocationFreshness(
+      driver.id,
+    );
+
+    const offeredIds = await this.rideRedisStore.getActiveOfferRideIds(driver.id);
+    if (offeredIds.length === 0) {
+      return {
+        locationRefreshRecommended: freshness.locationRefreshRecommended,
+        locationStale: freshness.isStale,
+        requests: [],
+      };
+    }
+
+    const rides = await this.rideRepo.findRidesByIds(offeredIds);
+    const activeOffers: DriverRideViewDto[] = [];
+    const staleOfferRideIds: string[] = [];
+
+    for (const initialRide of rides) {
+      if (initialRide.status !== 'searching') {
+        staleOfferRideIds.push(initialRide.id);
+        continue;
+      }
+
+      const ride = await this.advanceDispatchIfExpired(
+        initialRide,
+        params.requestId,
+      );
+      if (ride.status !== 'searching' || !ride.activeBatchId) {
+        staleOfferRideIds.push(ride.id);
+        continue;
+      }
+
+      const batch = await this.rideRepo.findBatchById(ride.activeBatchId);
+      if (
+        !batch ||
+        batch.status !== 'active' ||
+        this.nowProvider() >= new Date(batch.expiresAt).getTime() ||
+        !batch.driverIds.includes(driver.id) ||
+        batch.declinedDriverIds.includes(driver.id)
+      ) {
+        staleOfferRideIds.push(ride.id);
+        continue;
+      }
+
+      activeOffers.push(toDriverRideView(ride));
+    }
+
+    if (staleOfferRideIds.length > 0) {
+      await Promise.all(
+        staleOfferRideIds.map((rid) =>
+          this.rideRedisStore.removeRideOfferFromDrivers(rid, [driver.id]),
+        ),
+      );
+    }
+
+    return {
+      locationRefreshRecommended: freshness.locationRefreshRecommended,
+      locationStale: freshness.isStale,
+      requests: activeOffers,
+    };
+  }
+
+  public async acceptRide(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    agreedFare?: number;
+    idempotencyKey?: string;
+    requestId?: string;
+  }): Promise<DriverRideViewDto> {
+    const driver = await this.driverService.assertApprovedDriverForOnlineOperations(
+      params.auth.userId,
+    );
+    if (driver.availability !== 'online') {
+      throw new AppError(
+        'Driver must be online to accept ride requests.',
+        403,
+        'DRIVER_OFFLINE',
+      );
+    }
+
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'accept_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+      );
+      if (cached) {
+        return cached.responseBody as DriverRideViewDto;
+      }
+    }
+
+    let ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+
+    if (ride.status === 'searching') {
+      ride = await this.advanceDispatchIfExpired(ride, params.requestId);
+    }
+
+    if (ride.status !== 'searching' || !ride.activeBatchId) {
+      throw new AppError(
+        'Ride is no longer available for acceptance.',
+        409,
+        'RIDE_ALREADY_ASSIGNED',
+      );
+    }
+
+    const activeBatch = await this.rideRepo.findBatchById(ride.activeBatchId);
+    if (
+      !activeBatch ||
+      activeBatch.status !== 'active' ||
+      this.nowProvider() >= new Date(activeBatch.expiresAt).getTime()
+    ) {
+      throw new AppError(
+        'Dispatch batch window has expired.',
+        409,
+        'DISPATCH_BATCH_EXPIRED',
+      );
+    }
+
+    if (
+      !activeBatch.driverIds.includes(driver.id) ||
+      activeBatch.declinedDriverIds.includes(driver.id)
+    ) {
+      throw new AppError(
+        'This ride request is not dispatched to your account.',
+        403,
+        'NOT_DISPATCHED_TO_DRIVER',
+      );
+    }
+
+    const expectedTargetFare = ride.customerProposedFare ?? ride.suggestedFare;
+    if (
+      params.agreedFare !== undefined &&
+      params.agreedFare !== expectedTargetFare
+    ) {
+      throw new AppError(
+        'Agreed fare must match the customer-confirmed or calculated fare.',
+        400,
+        'FARE_AGREEMENT_MISMATCH',
+      );
+    }
+
+    const assignedRide = await this.rideRepo.acceptRideAtomically({
+      rideId: ride.id,
+      batchId: activeBatch.id,
+      driver: {
+        driverId: driver.id,
+        userId: driver.userId,
+        name: driver.name,
+        phone: driver.phone,
+        autoNumber: driver.autoNumber,
+        rating: driver.rating,
+        upiId: driver.upiId,
+      },
+      agreedFare: expectedTargetFare,
+      acceptedAt: new Date(this.nowProvider()),
+      requestId: params.requestId,
+    });
+
+    // Clear this ride from all invited drivers' active request queues cleanly.
+    const cleanupDrivers = Array.from(
+      new Set([...assignedRide.attemptedDriverIds, ...activeBatch.driverIds]),
+    );
+    await this.rideRedisStore.removeRideOfferFromDrivers(ride.id, cleanupDrivers);
+
+    const view = toDriverRideView(assignedRide);
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'accept_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+        {
+          payloadHash: sha256Hex(params.rideId),
+          statusCode: 200,
+          responseBody: view,
+        },
+      );
+    }
+
+    return view;
+  }
+
+  public async declineRide(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    requestId?: string;
+  }): Promise<{ status: string }> {
+    const driver = await this.driverService.assertApprovedDriverForOnlineOperations(
+      params.auth.userId,
+    );
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+
+    const updatedBatch = await this.rideRepo.recordDriverDeclineOnActiveBatch({
+      rideId: ride.id,
+      driverId: driver.id,
+    });
+    if (!updatedBatch) {
+      throw new AppError(
+        'No active dispatch request found for this Driver.',
+        409,
+        'DISPATCH_BATCH_EXPIRED',
+      );
+    }
+
+    await this.rideRedisStore.removeRideOfferFromDrivers(ride.id, [driver.id]);
+    await this.advanceDispatchIfExpired(ride, params.requestId);
+
+    return { status: 'declined' };
+  }
+
+  public async markDriverArrived(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    idempotencyKey?: string;
+    requestId?: string;
+  }): Promise<DriverRideViewDto> {
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'arrived',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+      );
+      if (cached) {
+        return cached.responseBody as DriverRideViewDto;
+      }
+    }
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+    if (ride.driverUserId !== params.auth.userId) {
+      throw new AppError(
+        'Only the assigned Driver can mark arrival for this ride.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+    if (ride.status !== 'driver_assigned' && ride.status !== 'driver_arriving') {
+      throw new AppError(
+        `Cannot mark driver arrived from ride status '${ride.status}'.`,
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const secret = this.requireOtpSecret();
+    const nowMs = this.nowProvider();
+    const code = generateNumericOtp(4);
+    const codeHash = hashOtp(
+      secret,
+      'ride_arrival',
+      `${ride.id}:${ride.driverUserId}`,
+      code,
+    );
+    const encryptedCodeForCustomer =
+      this.rideRedisStore.encryptArrivalCodeForCustomer(code, secret);
+    const expiresAtMs = nowMs + this.arrivalCodeTtlSeconds * 1000;
+
+    await this.rideRedisStore.saveArrivalCode(
+      ride.id,
+      {
+        codeHash,
+        encryptedCodeForCustomer,
+        attempts: 0,
+        maxAttempts: ARRIVAL_CODE_MAX_ATTEMPTS,
+        driverId: ride.driverId ?? '',
+        driverUserId: params.auth.userId,
+        expiresAtMs,
+      },
+      this.arrivalCodeTtlSeconds,
+    );
+
+    const updated = await this.rideRepo.markDriverArrivedAtomically({
+      rideId: ride.id,
+      driverUserId: params.auth.userId,
+      arrivalCodeHash: codeHash,
+      arrivalCodeExpiresAt: new Date(expiresAtMs),
+      arrivedAt: new Date(nowMs),
+      requestId: params.requestId,
+    });
+
+    if (!updated) {
+      await this.rideRedisStore.deleteArrivalCode(ride.id);
+      throw new AppError(
+        'Unable to mark ride as arrived in its current state.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const view = toDriverRideView(updated);
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'arrived',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+        {
+          payloadHash: sha256Hex(params.rideId),
+          statusCode: 200,
+          responseBody: view,
+        },
+      );
+    }
+
+    return view;
+  }
+
+  public async verifyArrivalCode(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    code: string;
+    requestId?: string;
+  }): Promise<DriverRideViewDto> {
+    await this.enforceRateLimit(
+      'arrival_verify_user',
+      `${params.auth.userId}:${params.rideId}`,
+      15,
+      300,
+      'Too many arrival verification attempts.',
+    );
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+    if (ride.driverUserId !== params.auth.userId) {
+      throw new AppError(
+        'Only the assigned Driver can verify the arrival code.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+    if (ride.arrivalCodeVerified) {
+      throw new AppError(
+        'Arrival code has already been verified for this ride.',
+        409,
+        'ARRIVAL_CODE_ALREADY_VERIFIED',
+      );
+    }
+    if (ride.status !== 'driver_arrived') {
+      throw new AppError(
+        `Arrival verification is not allowed when ride status is '${ride.status}'.`,
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const arrivalRec = await this.rideRedisStore.getArrivalCode(ride.id);
+    if (
+      !arrivalRec ||
+      arrivalRec.driverUserId !== params.auth.userId ||
+      this.nowProvider() > arrivalRec.expiresAtMs
+    ) {
+      if (arrivalRec) {
+        await this.rideRedisStore.deleteArrivalCode(ride.id);
+      }
+      throw new AppError(
+        'Arrival verification code has expired.',
+        401,
+        'ARRIVAL_CODE_EXPIRED',
+      );
+    }
+
+    if (arrivalRec.attempts >= arrivalRec.maxAttempts) {
+      await this.rideRedisStore.deleteArrivalCode(ride.id);
+      throw new AppError(
+        'Maximum arrival code verification attempts exceeded.',
+        429,
+        'ARRIVAL_CODE_MAX_ATTEMPTS_EXCEEDED',
+      );
+    }
+
+    const secret = this.requireOtpSecret();
+    const isMatch = verifyOtpDigest(
+      secret,
+      'ride_arrival',
+      `${ride.id}:${params.auth.userId}`,
+      params.code.trim(),
+      arrivalRec.codeHash,
+    );
+
+    if (!isMatch) {
+      const nextAttempts = arrivalRec.attempts + 1;
+      if (nextAttempts >= arrivalRec.maxAttempts) {
+        await this.rideRedisStore.deleteArrivalCode(ride.id);
+        throw new AppError(
+          'Maximum arrival code verification attempts exceeded.',
+          429,
+          'ARRIVAL_CODE_MAX_ATTEMPTS_EXCEEDED',
+        );
+      }
+      const remainingSec = Math.max(
+        1,
+        Math.ceil((arrivalRec.expiresAtMs - this.nowProvider()) / 1000),
+      );
+      await this.rideRedisStore.saveArrivalCode(
+        ride.id,
+        { ...arrivalRec, attempts: nextAttempts },
+        remainingSec,
+      );
+      throw new AppError(
+        'Incorrect arrival verification code.',
+        401,
+        'INVALID_ARRIVAL_CODE',
+      );
+    }
+
+    // Consume single-use code before updating Ride state.
+    await this.rideRedisStore.deleteArrivalCode(ride.id);
+
+    const updated = await this.rideRepo.markArrivalCodeVerifiedAtomically({
+      rideId: ride.id,
+      driverUserId: params.auth.userId,
+      verifiedAt: new Date(this.nowProvider()),
+      requestId: params.requestId,
+    });
+    if (!updated) {
+      throw new AppError(
+        'Arrival verification could not be applied to current ride state.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    return toDriverRideView(updated);
+  }
+
+  public async startRide(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    idempotencyKey?: string;
+    requestId?: string;
+  }): Promise<DriverRideViewDto> {
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'start_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+      );
+      if (cached) {
+        return cached.responseBody as DriverRideViewDto;
+      }
+    }
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+    if (ride.driverUserId !== params.auth.userId) {
+      throw new AppError(
+        'Only the assigned Driver can start this ride.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+    if (ride.status !== 'driver_arrived') {
+      throw new AppError(
+        `Cannot start ride from status '${ride.status}'.`,
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+    if (!ride.arrivalCodeVerified) {
+      throw new AppError(
+        'Customer arrival verification code must be verified before starting the ride.',
+        403,
+        'ARRIVAL_CODE_REQUIRED',
+      );
+    }
+
+    const updated = await this.rideRepo.startRideAtomically({
+      rideId: ride.id,
+      driverUserId: params.auth.userId,
+      startedAt: new Date(this.nowProvider()),
+      requestId: params.requestId,
+    });
+    if (!updated) {
+      throw new AppError(
+        'Ride could not be started in its current state.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const view = toDriverRideView(updated);
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'start_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+        {
+          payloadHash: sha256Hex(params.rideId),
+          statusCode: 200,
+          responseBody: view,
+        },
+      );
+    }
+
+    return view;
+  }
+
+  public async completeRide(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    idempotencyKey?: string;
+    requestId?: string;
+  }): Promise<DriverRideViewDto> {
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'complete_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+      );
+      if (cached) {
+        return cached.responseBody as DriverRideViewDto;
+      }
+    }
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+    if (ride.driverUserId !== params.auth.userId) {
+      throw new AppError(
+        'Only the assigned Driver can complete this ride.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+    if (ride.status !== 'in_progress') {
+      throw new AppError(
+        `Cannot complete ride from status '${ride.status}'.`,
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const updated = await this.rideRepo.completeRideAtomically({
+      rideId: ride.id,
+      driverUserId: params.auth.userId,
+      completedAt: new Date(this.nowProvider()),
+      requestId: params.requestId,
+    });
+    if (!updated) {
+      throw new AppError(
+        'Ride could not be completed in its current state.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    await this.profileBridge.incrementLifetimeCounters({
+      customerUserId: updated.customerUserId,
+      driverId: updated.driverId ?? '',
+      driverUserId: updated.driverUserId ?? '',
+      finalFare: updated.finalFare ?? updated.suggestedFare,
+    });
+
+    const view = toDriverRideView(updated);
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'complete_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+        {
+          payloadHash: sha256Hex(params.rideId),
+          statusCode: 200,
+          responseBody: view,
+        },
+      );
+    }
+
+    return view;
+  }
+
+  public async cancelRide(params: {
+    auth: AuthenticatedRequestContext;
+    rideId: string;
+    reason?: string;
+    reasonCode?: string;
+    idempotencyKey?: string;
+    requestId?: string;
+  }): Promise<CustomerRideViewDto | DriverRideViewDto> {
+    await this.enforceRateLimit(
+      'ride_cancel_user',
+      params.auth.userId,
+      15,
+      3600,
+      'Too many ride cancellation attempts.',
+    );
+
+    if (params.idempotencyKey) {
+      const cached = await this.rideRedisStore.getIdempotencyRecord(
+        'cancel_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+      );
+      if (cached) {
+        return cached.responseBody as CustomerRideViewDto | DriverRideViewDto;
+      }
+    }
+
+    const ride = await this.rideRepo.findRideById(params.rideId);
+    if (!ride) {
+      throw new AppError('Ride not found.', 404, 'RIDE_NOT_FOUND');
+    }
+
+    const isCustomer = ride.customerUserId === params.auth.userId;
+    const isDriver = ride.driverUserId === params.auth.userId;
+    if (!isCustomer && !isDriver) {
+      throw new AppError(
+        'You do not have permission to cancel this ride.',
+        403,
+        'FORBIDDEN',
+      );
+    }
+
+    const actorRole: 'customer' | 'driver' = isDriver ? 'driver' : 'customer';
+    const cleanReason = params.reason?.trim() || undefined;
+
+    if (ride.status === 'driver_arrived' && (!cleanReason || cleanReason.length < 3)) {
+      throw new AppError(
+        'A cancellation reason is mandatory after Driver arrival.',
+        400,
+        'CANCELLATION_REASON_REQUIRED',
+      );
+    }
+
+    const activeBatch = ride.activeBatchId
+      ? await this.rideRepo.findBatchById(ride.activeBatchId)
+      : null;
+
+    const cancelled = await this.rideRepo.cancelRideAtomically({
+      rideId: ride.id,
+      actorUserId: params.auth.userId,
+      actorRole,
+      reason: cleanReason,
+      reasonCode: params.reasonCode?.trim() || undefined,
+      cancelledAt: new Date(this.nowProvider()),
+      requestId: params.requestId,
+    });
+
+    if (!cancelled) {
+      throw new AppError(
+        `Ride cannot be cancelled from status '${ride.status}'.`,
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    const cleanupDriverIds = Array.from(
+      new Set([
+        ...cancelled.attemptedDriverIds,
+        ...(activeBatch?.driverIds ?? []),
+      ]),
+    );
+    await Promise.all([
+      this.rideRedisStore.removeRideOfferFromDrivers(ride.id, cleanupDriverIds),
+      this.rideRedisStore.deleteArrivalCode(ride.id),
+    ]);
+
+    const windowStart = new Date(
+      this.nowProvider() - this.suspiciousCancelWindowHours * 60 * 60 * 1000,
+    );
+    const cancellationsInWindow = await this.rideRepo.countRecentCancellations(
+      params.auth.userId,
+      windowStart,
+    );
+
+    if (cancellationsInWindow >= this.suspiciousCancelThreshold) {
+      await this.adminAlertNotifier.notifySuspiciousCancellations({
+        type: 'suspicious_cancellations',
+        actorUserId: params.auth.userId,
+        actorRole,
+        rideId: ride.id,
+        cancellationsInWindow,
+        windowHours: this.suspiciousCancelWindowHours,
+        createdAt: new Date(this.nowProvider()).toISOString(),
+      });
+    }
+
+    const view =
+      actorRole === 'driver'
+        ? toDriverRideView(cancelled)
+        : toCustomerRideView(cancelled);
+
+    if (params.idempotencyKey) {
+      await this.rideRedisStore.saveIdempotencyRecord(
+        'cancel_ride',
+        params.auth.userId,
+        `${params.rideId}:${params.idempotencyKey}`,
+        {
+          payloadHash: sha256Hex(params.rideId),
+          statusCode: 200,
+          responseBody: view,
+        },
+      );
+    }
+
+    return view;
+  }
+}
+

@@ -5,6 +5,7 @@ import { HealthController } from '../modules/health/health.controller';
 import { createHealthRouter } from '../modules/health/health.routes';
 import { HealthService } from '../modules/health/health.service';
 import { type HealthDependencyProvider } from '../modules/health/health.types';
+import { type RideModule } from '../modules/rides';
 
 export interface ApiRouterDependencies {
   environment: string;
@@ -12,6 +13,7 @@ export interface ApiRouterDependencies {
   healthDependencyProvider: HealthDependencyProvider;
   authModule?: AuthModule;
   driverModule?: DriverModule;
+  rideModule?: RideModule;
 }
 
 export function createApiV1Router(deps: ApiRouterDependencies): Router {
@@ -34,6 +36,11 @@ export function createApiV1Router(deps: ApiRouterDependencies): Router {
   if (deps.driverModule) {
     router.use('/app/drivers', deps.driverModule.appDriversRouter);
     router.use('/admin/drivers', deps.driverModule.adminDriversRouter);
+  }
+
+  if (deps.rideModule) {
+    router.use('/app/drivers', deps.rideModule.driverDispatchRouter);
+    router.use('/app/rides', deps.rideModule.appRidesRouter);
   }
 
   return router;

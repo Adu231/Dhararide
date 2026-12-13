@@ -22,6 +22,13 @@ export interface RedisCommandClient extends RedisPingClient {
   ttl(key: string): Promise<number>;
 }
 
+export interface RedisDispatchCommandClient extends RedisCommandClient {
+  sadd(key: string, ...members: string[]): Promise<number>;
+  srem(key: string, ...members: string[]): Promise<number>;
+  smembers(key: string): Promise<string[]>;
+  mget<TData = string>(...keys: string[]): Promise<Array<TData | null>>;
+}
+
 export interface RedisClientManagerOptions {
   restUrl?: string;
   restToken?: string;
@@ -80,6 +87,23 @@ export class RedisClientManager {
       typeof candidate.ttl === 'function'
     ) {
       return candidate as RedisCommandClient;
+    }
+    return null;
+  }
+
+  public getDispatchCommandClient(): RedisDispatchCommandClient | null {
+    const base = this.getCommandClient();
+    if (!base) {
+      return null;
+    }
+    const candidate = base as Partial<RedisDispatchCommandClient>;
+    if (
+      typeof candidate.sadd === 'function' &&
+      typeof candidate.srem === 'function' &&
+      typeof candidate.smembers === 'function' &&
+      typeof candidate.mget === 'function'
+    ) {
+      return candidate as RedisDispatchCommandClient;
     }
     return null;
   }

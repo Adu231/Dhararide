@@ -9,6 +9,10 @@ import { RedisOtpStore } from './modules/auth/otpRedisStore';
 import { UnconfiguredSmsGatewayAdapter } from './modules/auth/smsGateway';
 import { createDriverModule } from './modules/drivers';
 import { MongooseDriverRepository } from './modules/drivers/driver.repository';
+import { createRideModule } from './modules/rides';
+import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
+import { MongooseRideRepository } from './modules/rides/ride.repository';
+import { RideRedisStore } from './modules/rides/rideRedisStore';
 import { RedisClientManager } from './redis/redisClient';
 
 async function bootstrap(): Promise<void> {
@@ -54,6 +58,23 @@ async function bootstrap(): Promise<void> {
     otpStore,
   });
 
+  const rideModule = createRideModule({
+    env,
+    logger,
+    rideRepo: new MongooseRideRepository(() =>
+      databaseManager.getRideConnection(),
+    ),
+    rideRedisStore: new RideRedisStore({
+      getRedisClient: () => redisManager.getDispatchCommandClient(),
+      logger,
+    }),
+    profileBridge: new MongooseProfileRideBridge(() =>
+      databaseManager.getProfileConnection(),
+    ),
+    driverService: driverModule.driverService,
+    authMiddleware: authModule.authMiddleware,
+  });
+
   const app = createApp({
     env,
     logger,
@@ -63,6 +84,7 @@ async function bootstrap(): Promise<void> {
     },
     authModule,
     driverModule,
+    rideModule,
   });
 
   const server = http.createServer(app);
