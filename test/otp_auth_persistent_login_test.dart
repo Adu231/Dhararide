@@ -412,6 +412,33 @@ void main() {
       expect(currentUser.role, UserRole.customer);
       expect(currentUser.language, AppLanguage.marathi);
     });
+
+    testWidgets('Rejects empty/unverified phone without inventing fallback 9800000000',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const CustomerRegisterScreen(verifiedPhone: ''),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Unverified User');
+      await tester.tap(find.byType(PrimaryButton));
+      await tester.pumpAndSettle();
+
+      expect(container.read(currentUserProvider), isNull);
+    });
   });
 
   group('UserRepository & Role-Based Lookup Tests', () {

@@ -1083,13 +1083,20 @@ class LocalNotificationService {
     final String driverPhone = data['driverPhone'] as String? ?? '';
     final String customerPhone = data['customerPhone'] as String? ?? '';
 
-    // Mark as read in repository
-    if (_container != null) {
+    // Mark as read in repository only when an authenticated session is active
+    final activeUser = _container?.read(currentUserProvider);
+    if (_container != null && activeUser != null) {
       _container!.read(notificationRepositoryProvider.notifier).markAsRead(notificationId);
     }
 
+    // Do not route notification taps into protected screens when logged out
+    if (_container != null && activeUser == null) {
+      _navigateTo('/login');
+      return;
+    }
+
     // Determine role
-    UserRole? currentRole = _container?.read(currentUserProvider)?.role;
+    UserRole? currentRole = activeUser?.role;
     if (currentRole == null && roleName.isNotEmpty) {
       currentRole = UserRole.values.firstWhere(
         (r) => r.name == roleName,

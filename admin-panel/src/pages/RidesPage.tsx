@@ -58,6 +58,8 @@ export const RidesPage: React.FC = () => {
       const data = await adminService.getRides();
       setRides(data);
     } catch (err) {
+      setRides([]);
+      setSelectedRide(null);
       setError(err instanceof Error ? err.message : 'Failed to load rides');
     } finally {
       setLoading(false);

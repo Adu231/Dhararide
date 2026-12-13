@@ -46,7 +46,7 @@ void main() {
     );
     expect(consentTitle.style?.color, isNot(BrandConfig.textPrimaryBlack));
 
-    // Enter valid mobile number and open OTP bottom sheet in Dark Mode
+    // Enter valid mobile number and open OTP bottom sheet in Dark Mode without backend hook
     await tester.enterText(
       find.widgetWithText(TextField, 'Mobile Number'),
       '9822012345',
@@ -57,8 +57,42 @@ void main() {
 
     final otpTitle = tester.widget<Text>(find.text('Verify OTP'));
     expect(otpTitle.style?.color, AppColors.darkTextPrimary);
-    expect(find.text('OTP sent to +91 9822012345'), findsOneWidget);
+    expect(find.text('1234'), findsNothing);
+    expect(find.text('Verification Service Unavailable'), findsOneWidget);
+    expect(find.text('OTP sent to +91 9822012345'), findsNothing);
 
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('OTP Verified'), findsNothing);
+
+    // With a verification callback wired in Dark Mode, OTP modal adapts text and verifies entered OTP
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: RegisterScreen(
+            onVerifyOtp: (phone, otp) async => otp == '4829'
+                ? RegistrationOtpVerificationStatus.verified
+                : RegistrationOtpVerificationStatus.incorrectOtp,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Mobile Number'),
+      '9822012345',
+    );
+    await tester.ensureVisible(find.text('Verify'));
+    await tester.tap(find.text('Verify'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter 4-digit OTP sent to +91 9822012345'), findsOneWidget);
+    final sheetOtpField = tester.widget<TextField>(find.byType(TextField).last);
+    expect(sheetOtpField.controller?.text, isEmpty);
+
+    await tester.enterText(find.byType(TextField).last, '4829');
     await tester.tap(find.text('Confirm OTP'));
     await tester.pumpAndSettle();
     expect(find.text('OTP Verified'), findsOneWidget);

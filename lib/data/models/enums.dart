@@ -370,6 +370,19 @@ enum NotificationTargetRole {
   drivers,
   specificUser;
 
+  String get wireValue {
+    switch (this) {
+      case NotificationTargetRole.allUsers:
+        return 'all_users';
+      case NotificationTargetRole.customers:
+        return 'customers';
+      case NotificationTargetRole.drivers:
+        return 'drivers';
+      case NotificationTargetRole.specificUser:
+        return 'specific_user';
+    }
+  }
+
   static NotificationTargetRole fromString(String? value) {
     switch (value?.toLowerCase().trim()) {
       case 'customers':
@@ -382,6 +395,7 @@ enum NotificationTargetRole {
       case 'specificuser':
         return NotificationTargetRole.specificUser;
       case 'all_users':
+      case 'allusers':
       case 'all':
       default:
         return NotificationTargetRole.allUsers;
@@ -399,21 +413,45 @@ enum PushNotificationKind {
   maintenanceAlert,
   custom;
 
+  String get wireValue {
+    switch (this) {
+      case PushNotificationKind.generalAnnouncement:
+        return 'general_announcement';
+      case PushNotificationKind.rideBookingReminder:
+        return 'ride_booking_reminder';
+      case PushNotificationKind.importantNotice:
+        return 'important_notice';
+      case PushNotificationKind.serviceUpdate:
+        return 'service_update';
+      case PushNotificationKind.promotional:
+        return 'promotional';
+      case PushNotificationKind.maintenanceAlert:
+        return 'maintenance_alert';
+      case PushNotificationKind.custom:
+        return 'custom';
+    }
+  }
+
   static PushNotificationKind fromString(String? value) {
     switch (value?.toLowerCase().trim()) {
       case 'ride_booking_reminder':
+      case 'ridebookingreminder':
         return PushNotificationKind.rideBookingReminder;
       case 'important_notice':
+      case 'importantnotice':
         return PushNotificationKind.importantNotice;
       case 'service_update':
+      case 'serviceupdate':
         return PushNotificationKind.serviceUpdate;
       case 'promotional':
         return PushNotificationKind.promotional;
       case 'maintenance_alert':
+      case 'maintenancealert':
         return PushNotificationKind.maintenanceAlert;
       case 'custom':
         return PushNotificationKind.custom;
       case 'general_announcement':
+      case 'generalannouncement':
       default:
         return PushNotificationKind.generalAnnouncement;
     }

@@ -173,7 +173,7 @@ class PaymentScreen extends ConsumerWidget {
               onClick: () {
                 ref.read(rideRepositoryProvider.notifier).updatePayment(
                   PaymentMethod.onlineUpi,
-                  PaymentStatus.confirmed,
+                  PaymentStatus.markedPaid,
                   fare,
                 );
                 context.pushReplacement('/customer/rating');

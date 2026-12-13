@@ -20,8 +20,10 @@ class PendingApprovalScreen extends ConsumerWidget {
     final driver = ref.watch(currentDriverProvider);
     final user = ref.watch(currentUserProvider);
 
-    final autoNumber = driver?.autoNumber ?? 'MH-25-AB-1234';
-    final driverName = driver?.name ?? user?.name ?? 'Driver Partner';
+    final autoNumber = (driver != null && driver.autoNumber.trim().isNotEmpty)
+        ? driver.autoNumber
+        : (isMr ? 'वाहन क्रमांक उपलब्ध नाही' : 'Vehicle number unavailable');
+    final driverName = driver?.name ?? user?.name ?? (isMr ? 'चालक' : 'Driver');
     final phone = driver?.phone ?? user?.phone ?? '';
 
     return ResponsiveContainer(

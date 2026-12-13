@@ -1,15 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/auth_token_refresher.dart';
 import '../demo/demo_data.dart';
 import '../models/complaint_model.dart';
 import '../models/enums.dart';
+import 'api_repository_support.dart';
 
-/// Frontend-only local state repository for Complaints & Issue Reports.
-/// Ready for future backend API integration (`POST /api/complaints`, `GET /api/complaints`).
+/// Complaint repository supporting local mock state for development and explicit
+/// centralized [ApiClient] execution once backend complaint contracts are connected.
 class ComplaintRepositoryNotifier extends Notifier<List<ComplaintModel>> {
   int _seq = 102;
 
   @override
   List<ComplaintModel> build() {
+    final mode = ref.watch(repositoryDataSourceModeProvider);
+    if (mode == RepositoryDataSourceMode.api) {
+      return const [];
+    }
     return List<ComplaintModel>.from(DemoData.demoComplaints);
   }
 
@@ -40,6 +47,55 @@ class ComplaintRepositoryNotifier extends Notifier<List<ComplaintModel>> {
     );
     state = [complaint, ...state];
     return complaint;
+  }
+
+  /// Fetches user complaints via centralized [ApiClient]; fails explicitly when unconfigured.
+  Future<List<ComplaintModel>> fetchComplaintsRemote({
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+  }) async {
+    final apiClient = ref.read(apiClientProvider);
+    return executeApiContractCall<List<ComplaintModel>>(
+      apiClient: apiClient,
+      endpointPath: endpointPath,
+      call: (path) async {
+        final response = await apiClient.get<List<ComplaintModel>>(
+          path,
+          authPolicy: ApiAuthPolicy.authenticated,
+          cancelToken: cancelToken,
+          decoder: (json) => decodeJsonModelList(json, ComplaintModel.fromJson),
+        );
+        final fetched = response.data ?? const [];
+        state = fetched;
+        return fetched;
+      },
+    );
+  }
+
+  /// Submits a complaint to the backend via centralized [ApiClient] without
+  /// auto-retrying non-idempotent POST requests.
+  Future<ComplaintModel> submitComplaintRemote({
+    required ComplaintModel draft,
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+  }) async {
+    final apiClient = ref.read(apiClientProvider);
+    return executeApiContractCall<ComplaintModel>(
+      apiClient: apiClient,
+      endpointPath: endpointPath,
+      call: (path) async {
+        final response = await apiClient.post<ComplaintModel>(
+          path,
+          body: draft.toJson(),
+          authPolicy: ApiAuthPolicy.authenticated,
+          cancelToken: cancelToken,
+          decoder: (json) => decodeJsonModelObject(json, ComplaintModel.fromJson),
+        );
+        final created = response.data!;
+        state = [created, ...state];
+        return created;
+      },
+    );
   }
 }
 

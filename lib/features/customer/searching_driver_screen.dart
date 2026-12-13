@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/localization/app_strings.dart';
+import '../../core/realtime/realtime_events.dart';
+import '../../core/realtime/realtime_service.dart';
 import '../../core/services/local_notification_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_state_widgets.dart';
@@ -15,6 +17,7 @@ import '../../core/widgets/responsive_container.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/notification_model.dart';
 import '../../data/models/ride_model.dart';
+import '../../data/repositories/api_repository_support.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
 
@@ -57,6 +60,8 @@ class SearchingDriverScreen extends ConsumerStatefulWidget {
 
 class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> {
   Timer? _timeoutTimer;
+  StreamSubscription<RealtimeInboundEvent>? _realtimeEventSub;
+  StreamSubscription<RealtimeConnectionState>? _realtimeConnSub;
   DriverSearchPhase _phase = DriverSearchPhase.searching;
   bool _isOfflineError = false;
   String? _errorDetail;
@@ -65,6 +70,7 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> {
   @override
   void initState() {
     super.initState();
+    _bindRealtimeListeners();
     final initialRide = ref.read(rideRepositoryProvider).activeRide;
     if (_isAcceptedRide(initialRide)) {
       _phase = DriverSearchPhase.driverAccepted;
@@ -73,9 +79,61 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> {
     }
   }
 
+  void _bindRealtimeListeners() {
+    final realtime = ref.read(realtimeServiceProvider);
+    _realtimeEventSub = realtime.events.listen((event) {
+      if (!mounted) return;
+      final activeRide = ref.read(rideRepositoryProvider).activeRide;
+      if (activeRide == null) return;
+
+      if (event is DriverAcceptedRideEvent && event.rideId == activeRide.id) {
+        ref
+            .read(rideRepositoryProvider.notifier)
+            .applyAuthoritativeDriverAcceptance(event);
+      } else if (event is RideRequestStatusEvent &&
+          event.rideId == activeRide.id) {
+        if (event.status == RideStatus.cancelled) {
+          _timeoutTimer?.cancel();
+          setState(() {
+            _phase = DriverSearchPhase.noDriversAvailable;
+            _errorDetail = event.message;
+          });
+        }
+      } else if (event is RideCancelledEvent && event.rideId == activeRide.id) {
+        ref
+            .read(rideRepositoryProvider.notifier)
+            .applyAuthoritativeCancellation(event);
+      } else if (event is RideStateSyncEvent && event.ride?.id == activeRide.id) {
+        ref
+            .read(rideRepositoryProvider.notifier)
+            .applyAuthoritativeRideSync(event.ride);
+      }
+    });
+
+    _realtimeConnSub = realtime.connectionStates.listen((connState) {
+      if (!mounted) return;
+      final mode = ref.read(repositoryDataSourceModeProvider);
+      if (mode != RepositoryDataSourceMode.api ||
+          widget.onCheckAvailability != null) {
+        return;
+      }
+      if (connState.isUnavailable ||
+          connState.status == RealtimeConnectionStatus.error) {
+        _timeoutTimer?.cancel();
+        setState(() {
+          _phase = DriverSearchPhase.error;
+          _isOfflineError = connState.errorType == RealtimeErrorType.networkFailure;
+          _errorDetail = connState.errorMessage;
+        });
+      }
+    });
+  }
+
   @override
   void dispose() {
     _timeoutTimer?.cancel();
+    _realtimeEventSub?.cancel();
+    _realtimeConnSub?.cancel();
     super.dispose();
   }
 
@@ -108,6 +166,17 @@ class _SearchingDriverScreenState extends ConsumerState<SearchingDriverScreen> {
 
     if (widget.onCheckAvailability != null) {
       Future.microtask(_runAvailabilityCheck);
+    } else {
+      final mode = ref.read(repositoryDataSourceModeProvider);
+      if (mode == RepositoryDataSourceMode.api) {
+        final realtimeState = ref.read(realtimeServiceProvider).currentState;
+        if (realtimeState.isUnavailable) {
+          _timeoutTimer?.cancel();
+          _phase = DriverSearchPhase.error;
+          _isOfflineError = false;
+          _errorDetail = realtimeState.errorMessage;
+        }
+      }
     }
   }
 

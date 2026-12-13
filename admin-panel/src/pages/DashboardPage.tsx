@@ -59,6 +59,11 @@ export const DashboardPage: React.FC = () => {
       setRides(r);
       setNotifications(n);
     } catch (err) {
+      setStats(null);
+      setCustomers([]);
+      setDrivers([]);
+      setRides([]);
+      setNotifications([]);
       setError(err instanceof Error ? err.message : 'Failed to load dashboard data');
     } finally {
       setLoading(false);

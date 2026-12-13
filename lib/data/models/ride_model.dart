@@ -44,6 +44,9 @@ class RideModel {
   final String createdAt;
   final String? acceptedAt;
   final String? completedAt;
+  final String? arrivalVerificationCode;
+  final String? arrivalCodeExpiresAt;
+  final bool arrivalCodeVerified;
 
   const RideModel({
     required this.id,
@@ -87,6 +90,9 @@ class RideModel {
     this.createdAt = 'Just now',
     this.acceptedAt,
     this.completedAt,
+    this.arrivalVerificationCode,
+    this.arrivalCodeExpiresAt,
+    this.arrivalCodeVerified = false,
   });
 
   RideRatingStatus get ratingStatus =>
@@ -134,6 +140,9 @@ class RideModel {
     String? createdAt,
     String? acceptedAt,
     String? completedAt,
+    String? arrivalVerificationCode,
+    String? arrivalCodeExpiresAt,
+    bool? arrivalCodeVerified,
   }) {
     return RideModel(
       id: id ?? this.id,
@@ -181,6 +190,10 @@ class RideModel {
       createdAt: createdAt ?? this.createdAt,
       acceptedAt: acceptedAt ?? this.acceptedAt,
       completedAt: completedAt ?? this.completedAt,
+      arrivalVerificationCode:
+          arrivalVerificationCode ?? this.arrivalVerificationCode,
+      arrivalCodeExpiresAt: arrivalCodeExpiresAt ?? this.arrivalCodeExpiresAt,
+      arrivalCodeVerified: arrivalCodeVerified ?? this.arrivalCodeVerified,
     );
   }
 
@@ -239,6 +252,12 @@ class RideModel {
       'createdAt': normalizeIsoUtcTimestamp(createdAt, fallbackToNow: true),
       'acceptedAt': ?normAcceptedAt,
       'completedAt': ?normCompletedAt,
+      if (arrivalVerificationCode != null)
+        'arrivalVerificationCode': arrivalVerificationCode,
+      if (arrivalCodeExpiresAt != null)
+        'arrivalCodeExpiresAt':
+            normalizeNullableIsoUtcTimestamp(arrivalCodeExpiresAt),
+      if (arrivalCodeVerified) 'arrivalCodeVerified': true,
     };
   }
 
@@ -310,6 +329,11 @@ class RideModel {
           normalizeNullableIsoUtcTimestamp(json['acceptedAt'] as String?),
       completedAt:
           normalizeNullableIsoUtcTimestamp(json['completedAt'] as String?),
+      arrivalVerificationCode: json['arrivalVerificationCode'] as String?,
+      arrivalCodeExpiresAt: normalizeNullableIsoUtcTimestamp(
+        json['arrivalCodeExpiresAt'] as String?,
+      ),
+      arrivalCodeVerified: json['arrivalCodeVerified'] as bool? ?? false,
     );
   }
 }

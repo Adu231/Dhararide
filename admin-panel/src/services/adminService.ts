@@ -15,9 +15,12 @@ import {
   UserModel,
 } from '../types/dharride';
 import {
+  ApiError,
   apiRequest,
   isDevelopmentMode,
   isLiveBackendConfigured,
+  isProductionBuild,
+  resetUnauthorizedGuard,
   setInMemoryToken,
 } from './apiClient';
 import {
@@ -32,6 +35,7 @@ import {
   deleteLocalPushNotification,
   loadLocalPushNotifications,
 } from './pushNotificationStorage';
+import { sanitizeSpreadsheetRows } from '../utils/excelExport';
 
 export interface AdminLoginResponse {
   admin: UserModel;
@@ -46,6 +50,16 @@ export interface TwoFactorChallengeResponse {
   mode: 'live_backend' | 'development_demo';
 }
 
+function assertDevFallbackAllowed(operation: string): void {
+  if (isProductionBuild()) {
+    throw new ApiError(
+      `${operation} requires a live backend API in production (VITE_API_BASE_URL is not configured).`,
+      503,
+      'BACKEND_UNCONFIGURED'
+    );
+  }
+}
+
 export const adminService = {
   async login(phoneOrEmail: string, credential: string): Promise<AdminLoginResponse> {
     if (isLiveBackendConfigured()) {
@@ -53,9 +67,11 @@ export const adminService = {
         method: 'POST',
         body: JSON.stringify({ identifier: phoneOrEmail, credential }),
       });
-      if (res.admin.role !== 'admin') {
+      if (!res.admin || res.admin.role !== 'admin' || res.admin.isSuspended) {
+        setInMemoryToken(null);
         throw new Error('Access denied: Admin privileges required.');
       }
+      resetUnauthorizedGuard();
       if (res.token) setInMemoryToken(res.token);
       return res;
     }
@@ -136,9 +152,11 @@ export const adminService = {
       method: 'POST',
       body: JSON.stringify({ challengeToken, otp }),
     });
-    if (res.admin.role !== 'admin') {
+    if (!res.admin || res.admin.role !== 'admin' || res.admin.isSuspended) {
+      setInMemoryToken(null);
       throw new Error('Access denied: Admin privileges required.');
     }
+    resetUnauthorizedGuard();
     if (res.token) setInMemoryToken(res.token);
     return res;
   },
@@ -177,16 +195,27 @@ export const adminService = {
       throw new Error('Admin account not found in development store.');
     }
     const token = `demo_admin_session_${Date.now()}`;
+    resetUnauthorizedGuard();
     setInMemoryToken(token);
     return { admin, token };
   },
 
-  async verifySession(): Promise<UserModel | null> {
+  async verifySession(signal?: AbortSignal): Promise<UserModel | null> {
     if (isLiveBackendConfigured()) {
       try {
-        const res = await apiRequest<{ admin: UserModel }>('/api/admin/auth/me');
-        return res.admin?.role === 'admin' ? res.admin : null;
+        const res = await apiRequest<{ admin: UserModel }>('/api/admin/auth/me', {
+          skipUnauthorizedRedirect: true,
+          signal,
+        });
+        if (!res.admin || res.admin.role !== 'admin' || res.admin.isSuspended) {
+          setInMemoryToken(null);
+          return null;
+        }
+        resetUnauthorizedGuard();
+        return res.admin;
       } catch {
+        // Keep in-memory token untouched on intentional abort/timeout/network failure;
+        // 401 on protected /me already clears inMemoryToken centrally in apiClient.
         return null;
       }
     }
@@ -194,20 +223,25 @@ export const adminService = {
   },
 
   async logout(): Promise<void> {
-    if (isLiveBackendConfigured()) {
-      try {
-        await apiRequest('/api/admin/auth/logout', { method: 'POST' });
-      } catch {
-        // proceed to clear local memory state
+    try {
+      if (isLiveBackendConfigured()) {
+        await apiRequest('/api/admin/auth/logout', {
+          method: 'POST',
+          skipUnauthorizedRedirect: true,
+        });
       }
+    } catch {
+      // proceed to clear local memory state
+    } finally {
+      setInMemoryToken(null);
     }
-    setInMemoryToken(null);
   },
 
   async getDashboardStats(): Promise<DashboardStats> {
     if (isLiveBackendConfigured()) {
       return apiRequest<DashboardStats>('/api/admin/dashboard/stats');
     }
+    assertDevFallbackAllowed('Dashboard statistics');
 
     const customers = mockStore.users.filter((u) => u.role === 'customer');
     const drivers = mockStore.drivers;
@@ -237,6 +271,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<UserModel[]>('/api/admin/customers');
     }
+    assertDevFallbackAllowed('Customer listing');
     return mockStore.users.filter((u) => u.role === 'customer');
   },
 
@@ -245,6 +280,7 @@ export const adminService = {
       await apiRequest(`/api/admin/customers/${userId}/toggle-suspension`, { method: 'PATCH' });
       return;
     }
+    assertDevFallbackAllowed('Customer suspension');
     mockStore.toggleCustomerSuspension(userId);
   },
 
@@ -252,6 +288,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<DriverModel[]>('/api/admin/drivers');
     }
+    assertDevFallbackAllowed('Driver listing');
     return [...mockStore.drivers];
   },
 
@@ -262,6 +299,7 @@ export const adminService = {
       );
       return res.signedUrl;
     }
+    assertDevFallbackAllowed('Driver KYC document signing');
     const driver = mockStore.drivers.find((d) => d.id === driverId);
     const docs = driver?.documents;
     if (docs) {
@@ -279,6 +317,7 @@ export const adminService = {
       await apiRequest(`/api/admin/drivers/${driverId}/approve`, { method: 'POST' });
       return;
     }
+    assertDevFallbackAllowed('Driver approval');
     mockStore.approveDriver(driverId);
   },
 
@@ -290,6 +329,7 @@ export const adminService = {
       });
       return;
     }
+    assertDevFallbackAllowed('Driver rejection');
     mockStore.rejectDriver(driverId, reason);
   },
 
@@ -300,6 +340,7 @@ export const adminService = {
       });
       return;
     }
+    assertDevFallbackAllowed('Driver suspension');
     mockStore.setDriverSuspension(driverId, suspend);
   },
 
@@ -307,6 +348,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<RideModel[]>('/api/admin/rides');
     }
+    assertDevFallbackAllowed('Ride listing');
     return [...mockStore.rides];
   },
 
@@ -321,6 +363,7 @@ export const adminService = {
         body: JSON.stringify({ status, note }),
       });
     }
+    assertDevFallbackAllowed('Review moderation');
     return mockStore.moderateRideReview(rideId, status, note);
   },
 
@@ -328,6 +371,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<ComplaintModel[]>('/api/admin/complaints');
     }
+    assertDevFallbackAllowed('Complaint listing');
     return [...mockStore.complaints];
   },
 
@@ -339,13 +383,15 @@ export const adminService = {
       });
       return;
     }
+    assertDevFallbackAllowed('Complaint update');
     mockStore.updateComplaint(id, status, adminNotes);
   },
 
-  async getNotifications(): Promise<AdminNotification[]> {
+  async getNotifications(signal?: AbortSignal): Promise<AdminNotification[]> {
     if (isLiveBackendConfigured()) {
-      return apiRequest<AdminNotification[]>('/api/admin/notifications');
+      return apiRequest<AdminNotification[]>('/api/admin/notifications', { signal });
     }
+    assertDevFallbackAllowed('Admin notifications');
     return [...mockStore.notifications];
   },
 
@@ -354,6 +400,7 @@ export const adminService = {
       await apiRequest(`/api/admin/notifications/${id}/read`, { method: 'PATCH' });
       return;
     }
+    assertDevFallbackAllowed('Mark notification read');
     mockStore.markNotificationRead(id);
   },
 
@@ -362,6 +409,7 @@ export const adminService = {
       await apiRequest('/api/admin/notifications/read-all', { method: 'PATCH' });
       return;
     }
+    assertDevFallbackAllowed('Mark all notifications read');
     mockStore.markAllNotificationsRead();
   },
 
@@ -375,8 +423,13 @@ export const adminService = {
       const params = new URLSearchParams({ type });
       if (startDate) params.set('startDate', startDate);
       if (endDate) params.set('endDate', endDate);
-      return apiRequest<Record<string, unknown>[]>(`/api/admin/reports/export?${params.toString()}`);
+      const remoteRows = await apiRequest<Record<string, unknown>[]>(
+        `/api/admin/reports/export?${params.toString()}`
+      );
+      return sanitizeSpreadsheetRows(remoteRows);
     }
+
+    assertDevFallbackAllowed('Report export');
 
     const inDateRange = (dateStr?: string) => {
       if (!dateStr) return true;
@@ -386,9 +439,10 @@ export const adminService = {
       return true;
     };
 
+    let rows: Record<string, unknown>[];
     switch (type) {
       case 'customers':
-        return mockStore.users
+        rows = mockStore.users
           .filter((u) => u.role === 'customer' && inDateRange(u.createdAt))
           .map((u) => ({
             'Customer ID': u.id,
@@ -398,9 +452,10 @@ export const adminService = {
             'Account Status': u.isSuspended ? 'Suspended' : 'Active',
             'Registered Date': u.createdAt,
           }));
+        break;
 
       case 'drivers':
-        return mockStore.drivers
+        rows = mockStore.drivers
           .filter((d) => inDateRange(d.createdAt))
           .map((d) => ({
             'Driver ID': d.id,
@@ -416,9 +471,10 @@ export const adminService = {
             'Document Consent Signed': d.documents?.documentConsentGiven ? 'Yes' : 'No',
             'Registered Date': d.createdAt,
           }));
+        break;
 
       case 'rides':
-        return mockStore.rides
+        rows = mockStore.rides
           .filter((r) => inDateRange(r.createdAt))
           .map((r) => ({
             'Ride ID': r.id,
@@ -434,11 +490,12 @@ export const adminService = {
             'Ride Status': r.status,
             'Created At': r.createdAt,
             'Completed At': r.completedAt || '-',
-            'Cancellation Reason': r.cancelReason || '-',
+            'Cancellation Reason': r.cancellationReason || r.cancelReason || '-',
           }));
+        break;
 
       case 'payments':
-        return mockStore.rides
+        rows = mockStore.rides
           .filter((r) => inDateRange(r.createdAt))
           .map((r) => ({
             'Payment ID': `PAY-${r.id.replace('RIDE-', '')}`,
@@ -452,9 +509,10 @@ export const adminService = {
             'Status': r.paymentStatus,
             'Date': r.createdAt,
           }));
+        break;
 
       case 'complaints':
-        return mockStore.complaints
+        rows = mockStore.complaints
           .filter((c) => inDateRange(c.createdAt))
           .map((c) => ({
             'Ticket ID': c.id,
@@ -467,9 +525,10 @@ export const adminService = {
             'Admin Notes': c.adminNotes || '-',
             'Created At': c.createdAt,
           }));
+        break;
 
       case 'notifications':
-        return mockStore.notifications.map((n) => ({
+        rows = mockStore.notifications.map((n) => ({
           'Notification ID': n.id,
           'Category': n.type,
           'Title': n.title,
@@ -477,9 +536,10 @@ export const adminService = {
           'Timestamp': n.timestamp,
           'Read Status': n.isRead ? 'Read' : 'Unread',
         }));
+        break;
 
       case 'settings':
-        return [
+        rows = [
           {
             'Setting Key': 'commission_model',
             'Value': '0% Platform Commission (Direct Customer-to-Driver Fare)',
@@ -501,7 +561,10 @@ export const adminService = {
             'Scope': 'Backend Cron',
           },
         ];
+        break;
     }
+
+    return sanitizeSpreadsheetRows(rows);
   },
 
   // --- Full Database Backups & Controlled Restore (Requires Live Backend) ---
@@ -558,6 +621,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
     }
+    assertDevFallbackAllowed('Push notifications listing');
     return loadLocalPushNotifications();
   },
 
@@ -571,6 +635,7 @@ export const adminService = {
       });
       return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
     }
+    assertDevFallbackAllowed('Create push notification');
     return addLocalPushNotification(record);
   },
 
@@ -579,6 +644,7 @@ export const adminService = {
       await apiRequest(`/api/admin/push-notifications/${id}`, { method: 'DELETE' });
       return apiRequest<AdminPushNotificationRecord[]>('/api/admin/push-notifications');
     }
+    assertDevFallbackAllowed('Delete push notification');
     return deleteLocalPushNotification(id);
   },
 
@@ -587,6 +653,7 @@ export const adminService = {
     if (isLiveBackendConfigured()) {
       return apiRequest<AppUpdateConfig | null>('/api/admin/app-update');
     }
+    assertDevFallbackAllowed('App update config fetch');
     return loadLocalAppUpdateConfig();
   },
 
@@ -599,6 +666,7 @@ export const adminService = {
         body: JSON.stringify(config),
       });
     }
+    assertDevFallbackAllowed('Save app update config');
     return saveLocalAppUpdateConfig(config);
   },
 
@@ -618,6 +686,7 @@ export const adminService = {
         }),
       });
     }
+    assertDevFallbackAllowed('Reset app update config');
     return resetLocalAppUpdateConfig();
   },
 };

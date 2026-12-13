@@ -1,5 +1,13 @@
+import 'dart:convert';
+import 'package:dharride/core/config/api_config.dart';
+import 'package:dharride/core/network/api_client.dart';
+import 'package:dharride/core/network/api_exception.dart';
+import 'package:dharride/data/repositories/api_repository_support.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:dharride/core/services/app_update_service.dart';
 import 'package:dharride/core/widgets/app_update_dialog.dart';
@@ -137,6 +145,73 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Update Now'), findsNothing);
+    });
+  });
+
+  group('AppUpdateConfigSource API Readiness', () {
+    test('appUpdateConfigSourceProvider switches cleanly between mock LocalNoOp and ApiAppUpdateConfigSource', () {
+      final mockContainer = ProviderContainer();
+      addTearDown(mockContainer.dispose);
+      expect(mockContainer.read(repositoryDataSourceModeProvider), RepositoryDataSourceMode.mock);
+      expect(mockContainer.read(appUpdateConfigSourceProvider), isA<LocalNoOpAppUpdateSource>());
+
+      final apiContainer = ProviderContainer(
+        overrides: [
+          apiConfigProvider.overrideWithValue(
+            const ApiConfig(
+              environment: ApiEnvironment.development,
+              developmentBaseUrl: 'https://dev-api.dharride.test',
+            ),
+          ),
+        ],
+      );
+      addTearDown(apiContainer.dispose);
+      expect(apiContainer.read(repositoryDataSourceModeProvider), RepositoryDataSourceMode.api);
+      expect(apiContainer.read(appUpdateConfigSourceProvider), isA<ApiAppUpdateConfigSource>());
+    });
+
+    test('ApiAppUpdateConfigSource fails explicitly when unconfigured and parses remote config when endpoint is supplied', () async {
+      final unconfiguredSource = ApiAppUpdateConfigSource(
+        apiClient: ApiClient(
+          config: const ApiConfig(environment: ApiEnvironment.development),
+          httpClient: MockClient((_) async => http.Response('{}', 200)),
+        ),
+      );
+      await expectLater(
+        unconfiguredSource.fetchUpdateConfig,
+        throwsA(isA<ApiException>().having((e) => e.isBackendNotConfigured, 'isBackendNotConfigured', isTrue)),
+      );
+
+      final configuredSource = ApiAppUpdateConfigSource(
+        apiClient: ApiClient(
+          config: const ApiConfig(
+            environment: ApiEnvironment.development,
+            developmentBaseUrl: 'https://dev-api.dharride.test',
+          ),
+          httpClient: MockClient((request) async {
+            expect(request.headers['Authorization'], isNull);
+            return http.Response(
+              jsonEncode({
+                'latestVersionName': '1.0.5',
+                'latestVersionCode': 8,
+                'minSupportedVersionCode': 3,
+                'updateType': 'mandatory',
+                'title': 'Critical Update',
+                'description': 'Upgrade required',
+                'releaseNotes': 'Security patch',
+                'enabled': true,
+              }),
+              200,
+            );
+          }),
+        ),
+        endpointPath: '/app-update-config',
+      );
+      final cfg = await configuredSource.fetchUpdateConfig();
+      expect(cfg, isNotNull);
+      expect(cfg!.latestVersionCode, 8);
+      expect(cfg.updateType, AppUpdateType.mandatory);
+      expect(cfg.enabled, isTrue);
     });
   });
 }

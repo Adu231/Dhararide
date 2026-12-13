@@ -178,29 +178,107 @@ class NotificationModel {
     final role = NotificationTargetRole.fromString(
       json['targetAudience'] as String? ?? json['targetRole'] as String?,
     );
+    final parsedType = _parseNotificationType(
+      json['type'] as String? ?? json['eventType'] as String?,
+    );
+    final parsedCategory = _parseNotificationCategory(
+      json['category'] as String?,
+      fallbackType: parsedType,
+    );
     final rawCreatedAt = json['createdAt'] as String?;
     final parsedDate =
         rawCreatedAt != null ? DateTime.tryParse(rawCreatedAt) : null;
     final title = (json['title'] as String?)?.trim() ?? 'DharRide';
-    final message = (json['message'] as String?)?.trim() ?? '';
+    final message = (json['message'] as String?)?.trim() ??
+        (json['body'] as String?)?.trim() ??
+        '';
+    final rawFare = json['fare'];
 
     return NotificationModel(
-      id: (json['id'] as String?) ?? 'push_${DateTime.now().millisecondsSinceEpoch}',
-      titleEn: (json['titleEn'] as String?) ?? title,
-      titleMr: (json['titleMr'] as String?) ?? title,
-      bodyEn: (json['bodyEn'] as String?) ?? message,
-      bodyMr: (json['bodyMr'] as String?) ?? message,
+      id: (json['id'] as String?)?.trim().isNotEmpty == true
+          ? (json['id'] as String).trim()
+          : ((json['messageId'] as String?)?.trim().isNotEmpty == true
+              ? (json['messageId'] as String).trim()
+              : 'push_${DateTime.now().millisecondsSinceEpoch}'),
+      titleEn: (json['titleEn'] as String?)?.trim().isNotEmpty == true
+          ? (json['titleEn'] as String).trim()
+          : title,
+      titleMr: (json['titleMr'] as String?)?.trim().isNotEmpty == true
+          ? (json['titleMr'] as String).trim()
+          : title,
+      bodyEn: (json['bodyEn'] as String?)?.trim().isNotEmpty == true
+          ? (json['bodyEn'] as String).trim()
+          : message,
+      bodyMr: (json['bodyMr'] as String?)?.trim().isNotEmpty == true
+          ? (json['bodyMr'] as String).trim()
+          : message,
       timestamp: (json['timestamp'] as String?) ?? 'Just now',
       isRead: json['isRead'] as bool? ?? false,
-      type: NotificationType.announcement,
-      category: NotificationCategory.alerts,
-      rideId: json['rideId'] as String?,
+      type: parsedType,
+      category: parsedCategory,
+      rideId: (json['rideId'] as String?)?.trim(),
+      pickupAddress: (json['pickupAddress'] as String?)?.trim(),
+      destinationAddress: (json['destinationAddress'] as String?)?.trim(),
+      driverName: (json['driverName'] as String?)?.trim(),
+      driverPhone: (json['driverPhone'] as String?)?.trim(),
+      autoNumber: (json['autoNumber'] as String?)?.trim(),
+      fare: rawFare is num
+          ? rawFare.toDouble()
+          : (rawFare is String ? double.tryParse(rawFare) : null),
+      cancelReason: (json['cancelReason'] as String?)?.trim(),
+      cancelReasonMr: (json['cancelReasonMr'] as String?)?.trim(),
       targetRole: role,
-      targetUserId: json['targetUserId'] as String?,
+      targetUserId: (json['targetUserId'] as String?)?.trim(),
       deepLink: (json['deepLink'] as String?)?.trim(),
       pushKind: kind,
       createdAt: parsedDate,
     );
+  }
+
+  static NotificationType _parseNotificationType(String? raw) {
+    switch (raw?.trim()) {
+      case 'newRideRequest':
+      case 'new_ride_request':
+        return NotificationType.newRideRequest;
+      case 'rideAccepted':
+      case 'ride_accepted':
+        return NotificationType.rideAccepted;
+      case 'driverArriving':
+      case 'driver_arriving':
+        return NotificationType.driverArriving;
+      case 'driverArrived':
+      case 'driver_arrived':
+        return NotificationType.driverArrived;
+      case 'rideStarted':
+      case 'ride_started':
+        return NotificationType.rideStarted;
+      case 'rideCompleted':
+      case 'ride_completed':
+        return NotificationType.rideCompleted;
+      case 'rideCancelled':
+      case 'ride_cancelled':
+        return NotificationType.rideCancelled;
+      case 'systemAlert':
+      case 'system_alert':
+        return NotificationType.systemAlert;
+      case 'announcement':
+      default:
+        return NotificationType.announcement;
+    }
+  }
+
+  static NotificationCategory _parseNotificationCategory(
+    String? raw, {
+    required NotificationType fallbackType,
+  }) {
+    switch (raw?.toLowerCase().trim()) {
+      case 'rides':
+        return NotificationCategory.rides;
+      case 'alerts':
+        return NotificationCategory.alerts;
+      default:
+        return fallbackType.category;
+    }
   }
 
   Map<String, dynamic> toPushJson() {
@@ -208,11 +286,11 @@ class NotificationModel {
       'id': id,
       'title': titleEn,
       'message': bodyEn,
-      'notificationType': pushKind?.name ?? 'general_announcement',
-      'targetAudience': targetRole?.name ?? 'allUsers',
+      'notificationType': pushKind?.wireValue ?? 'general_announcement',
+      'targetAudience': targetRole?.wireValue ?? 'all_users',
       if (targetUserId != null) 'targetUserId': targetUserId,
       if (deepLink != null) 'deepLink': deepLink,
-      'createdAt': (createdAt ?? DateTime.now()).toIso8601String(),
+      'createdAt': (createdAt ?? DateTime.now()).toUtc().toIso8601String(),
       'isRead': isRead,
     };
   }

@@ -1,6 +1,6 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AuthProvider, isValidAdminUser, useAuth } from './context/AuthContext';
 import { AdminLayout } from './components/layout/AdminLayout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -16,8 +16,9 @@ import { NotificationsPage } from './pages/NotificationsPage';
 import { AccountSettingsPage } from './pages/AccountSettingsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-const ProtectedAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ProtectedAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { admin, isCheckingSession } = useAuth();
+  const location = useLocation();
 
   if (isCheckingSession) {
     return (
@@ -29,8 +30,8 @@ const ProtectedAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }
 
-  if (!admin || admin.role !== 'admin') {
-    return <Navigate to="/login" replace />;
+  if (!isValidAdminUser(admin)) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
   return <>{children}</>;

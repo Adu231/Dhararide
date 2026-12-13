@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/brand/brand_config.dart';
+import '../../core/config/realtime_config.dart';
+import '../../core/realtime/realtime_events.dart';
+import '../../core/realtime/realtime_service.dart';
+import '../../core/services/driver_location_publisher_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_state_widgets.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
@@ -15,6 +20,7 @@ import '../../core/widgets/stat_card.dart';
 import '../../data/models/driver_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/ride_model.dart';
+import '../../data/repositories/api_repository_support.dart';
 import '../../data/repositories/driver_repository.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/session/session_manager.dart';
@@ -48,6 +54,38 @@ class DriverHomeScreen extends ConsumerStatefulWidget {
 class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
   bool _isOnline = true;
   MockRideStage _mockRideStage = MockRideStage.pendingRequest;
+  StreamSubscription<RealtimeInboundEvent>? _realtimeEventSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _realtimeEventSub = ref.read(realtimeServiceProvider).events.listen((event) {
+      if (!mounted) return;
+      final repo = ref.read(rideRepositoryProvider.notifier);
+      if (event is IncomingRideRequestEvent) {
+        if (_isOnline) {
+          repo.applyAuthoritativeRideSync(event.ride);
+        }
+      } else if (event is RideRequestExpiredEvent) {
+        final active = ref.read(rideRepositoryProvider).activeRide;
+        if (active != null &&
+            active.id == event.rideId &&
+            active.status == RideStatus.searching) {
+          repo.clearActiveRide();
+        }
+      } else if (event is RideCancelledEvent) {
+        repo.applyAuthoritativeCancellation(event);
+      } else if (event is RideStateSyncEvent) {
+        repo.applyAuthoritativeRideSync(event.ride);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtimeEventSub?.cancel();
+    super.dispose();
+  }
 
   Future<void> _openGoogleMaps(String address) async {
     final query = Uri.encodeComponent(address);
@@ -1495,7 +1533,46 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                     activeColor: AppColors.success,
                     onChanged: (val) {
                       setState(() => _isOnline = val);
-                      ref.read(driverRepositoryProvider.notifier).toggleOnlineStatus(driver!.id, val);
+                      ref
+                          .read(driverRepositoryProvider.notifier)
+                          .toggleOnlineStatus(driver!.id, val);
+                      final publisher =
+                          ref.read(driverLocationPublisherProvider.notifier);
+                      if (val) {
+                        unawaited(
+                          publisher.startTracking(
+                            driverId: driver.id,
+                            activeRideId: activeRide?.id,
+                          ),
+                        );
+                      } else {
+                        unawaited(publisher.stopTracking());
+                      }
+
+                      final mode = ref.read(repositoryDataSourceModeProvider);
+                      final realtime = ref.read(realtimeServiceProvider);
+                      final contract = ref.read(realtimeEventContractProvider);
+                      if (mode == RepositoryDataSourceMode.api &&
+                          realtime.currentState.isConnected &&
+                          contract.isEventConfigured(
+                            contract.driverAvailabilityEmitEvent,
+                          )) {
+                        try {
+                          realtime.emitEvent(
+                            contract.driverAvailabilityEmitEvent,
+                            DriverAvailabilityPayload(
+                              driverId: driver.id,
+                              availability: val
+                                  ? DriverAvailability.online
+                                  : DriverAvailability.offline,
+                              h3Index: driver.h3Index,
+                              timestamp: DateTime.now().toUtc(),
+                            ).toPayload(),
+                          );
+                        } on RealtimeException {
+                          // Connection status is surfaced independently by RealtimeService.
+                        }
+                      }
                     },
                   ),
                 ],
@@ -1689,8 +1766,43 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                         Expanded(
                           child: PrimaryButton(
                             text: strings.accept,
-                            onClick: () {
-                              ref.read(rideRepositoryProvider.notifier).driverAcceptRide(activeRide.id, driver!);
+                            onClick: () async {
+                              final mode = ref.read(repositoryDataSourceModeProvider);
+                              if (mode == RepositoryDataSourceMode.api) {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final router = GoRouter.of(context);
+                                try {
+                                  final confirmed = await ref
+                                      .read(rideRepositoryProvider.notifier)
+                                      .requestDriverAcceptRideRemote(
+                                        activeRide.id,
+                                        driver!,
+                                      );
+                                  if (!mounted) return;
+                                  if (confirmed) {
+                                    router.push('/driver/active-ride');
+                                  } else {
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          strings.isMr
+                                              ? 'ही राइड इतर चालकाने स्वीकारली किंवा कालबाह्य झाली आहे.'
+                                              : 'Ride request already claimed or expired.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } on RealtimeException catch (e) {
+                                  if (!mounted) return;
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(e.message)),
+                                  );
+                                }
+                                return;
+                              }
+                              ref
+                                  .read(rideRepositoryProvider.notifier)
+                                  .driverAcceptRide(activeRide.id, driver!);
                               context.push('/driver/active-ride');
                             },
                           ),

@@ -18,6 +18,7 @@ export const NotificationsPage: React.FC = () => {
       const data = await adminService.getNotifications();
       setItems(data);
     } catch (err) {
+      setItems([]);
       setError(err instanceof Error ? err.message : 'Failed to load alerts');
     } finally {
       setLoading(false);
@@ -29,14 +30,22 @@ export const NotificationsPage: React.FC = () => {
   }, []);
 
   const handleMarkRead = async (n: AdminNotification) => {
-    await adminService.markNotificationRead(n.id);
-    await loadData();
-    if (n.targetRoute) navigate(n.targetRoute);
+    try {
+      await adminService.markNotificationRead(n.id);
+      await loadData();
+      if (n.targetRoute) navigate(n.targetRoute);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update notification');
+    }
   };
 
   const handleMarkAllRead = async () => {
-    await adminService.markAllNotificationsRead();
-    await loadData();
+    try {
+      await adminService.markAllNotificationsRead();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update notifications');
+    }
   };
 
   return (

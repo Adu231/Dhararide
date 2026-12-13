@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/brand/brand_config.dart';
 import '../../core/services/local_notification_service.dart';
+import '../../core/services/ride_lifecycle_rules.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/cancel_ride_dialog.dart';
 import '../../core/widgets/custom_buttons.dart';
@@ -65,7 +67,8 @@ class ActiveRideDriverScreen extends ConsumerWidget {
     final strings = ref.watch(stringsProvider);
     final driver = ref.watch(currentDriverProvider);
     final activeRide = ref.watch(rideRepositoryProvider).activeRide;
-    final isDriverAssigned = driver == null || activeRide?.driverId == driver.id;
+    final isDriverAssigned =
+        driver != null && activeRide != null && activeRide.driverId == driver.id;
 
     if (activeRide == null || !isDriverAssigned) {
       return ResponsiveContainer(
@@ -251,13 +254,21 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        strings.isMr ? 'घ्यायचे भाडे:' : 'Fare to Collect:',
-                        style: TextStyle(fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
+                      Flexible(
+                        child: Text(
+                          strings.isMr ? 'घ्यायचे भाडे:' : 'Fare to Collect:',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600, color: context.textPrimaryAdaptive),
+                        ),
                       ),
-                      Text(
-                        '₹${activeRide.suggestedFare.toStringAsFixed(0)} (${activeRide.paymentMethod.label})',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.success),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '₹${activeRide.suggestedFare.toStringAsFixed(0)} (${activeRide.paymentMethod.label})',
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.success),
+                        ),
                       ),
                     ],
                   ),
@@ -272,7 +283,13 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 text: strings.isMr ? 'पिकअपकडे निघालो' : 'Heading to Pickup',
                 icon: Icons.directions_car,
                 onClick: () {
-                  ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArriving);
+                  final ok = ref
+                      .read(rideRepositoryProvider.notifier)
+                      .updateRideStatus(
+                        RideStatus.driverArriving,
+                        driverId: driver.id,
+                      );
+                  if (!ok) return;
                   _sendRideNotification(ref, NotificationType.driverArriving, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -288,7 +305,13 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 text: strings.isMr ? 'पिकअपवर पोहोचलो' : 'Arrived at Pickup',
                 icon: Icons.pin_drop_rounded,
                 onClick: () {
-                  ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArrived);
+                  final ok = ref
+                      .read(rideRepositoryProvider.notifier)
+                      .updateRideStatus(
+                        RideStatus.driverArrived,
+                        driverId: driver.id,
+                      );
+                  if (!ok) return;
                   _sendRideNotification(ref, NotificationType.driverArrived, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -304,7 +327,13 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 text: strings.isMr ? 'पिकअपवर पोहोचलो' : 'Arrived at Pickup',
                 icon: Icons.pin_drop_rounded,
                 onClick: () {
-                  ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.driverArrived);
+                  final ok = ref
+                      .read(rideRepositoryProvider.notifier)
+                      .updateRideStatus(
+                        RideStatus.driverArrived,
+                        driverId: driver.id,
+                      );
+                  if (!ok) return;
                   _sendRideNotification(ref, NotificationType.driverArrived, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -316,27 +345,25 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 },
               ),
             ] else if (activeRide.status == RideStatus.driverArrived) ...[
-              PrimaryButton(
-                text: strings.startRide,
-                icon: Icons.play_arrow,
-                onClick: () {
-                  ref.read(rideRepositoryProvider.notifier).updateRideStatus(RideStatus.rideStarted);
-                  _sendRideNotification(ref, NotificationType.rideStarted, activeRide, strings.isMr);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        strings.isMr ? 'स्थिती अद्यतनित: प्रवास सुरू झाला' : 'Status updated: Ride Started',
-                      ),
-                    ),
-                  );
-                },
+              _DriverArrivalCodeVerificationSection(
+                ride: activeRide,
+                driverId: driver.id,
+                onRideStarted: () => _sendRideNotification(
+                  ref,
+                  NotificationType.rideStarted,
+                  activeRide,
+                  strings.isMr,
+                ),
               ),
             ] else if (activeRide.status == RideStatus.rideStarted) ...[
               PrimaryButton(
                 text: strings.completeRide,
                 icon: Icons.check_circle,
                 onClick: () {
-                  ref.read(rideRepositoryProvider.notifier).completeActiveRide();
+                  final ok = ref
+                      .read(rideRepositoryProvider.notifier)
+                      .completeActiveRide(driverId: driver.id);
+                  if (!ok) return;
                   _sendRideNotification(ref, NotificationType.rideCompleted, activeRide, strings.isMr);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -354,8 +381,7 @@ class ActiveRideDriverScreen extends ConsumerWidget {
                 onClick: () => context.go('/driver/home'),
               ),
             ],
-            if (activeRide.status != RideStatus.rideCompleted &&
-                activeRide.status != RideStatus.cancelled) ...[
+            if (RideLifecycleRules.canCancelStatus(activeRide.status)) ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
@@ -454,8 +480,10 @@ class ActiveRideDriverScreen extends ConsumerWidget {
         const SizedBox(height: 4),
         Text(
           title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 9.5,
+            fontSize: 9,
             fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
             color: isCurrent
                 ? (context.isDarkMode
@@ -477,6 +505,148 @@ class ActiveRideDriverScreen extends ConsumerWidget {
         height: 2,
         margin: const EdgeInsets.only(bottom: 14),
         color: isPassed ? AppColors.success : context.borderAdaptive,
+      ),
+    );
+  }
+}
+
+class _DriverArrivalCodeVerificationSection extends ConsumerStatefulWidget {
+  final RideModel ride;
+  final String driverId;
+  final VoidCallback onRideStarted;
+
+  const _DriverArrivalCodeVerificationSection({
+    required this.ride,
+    required this.driverId,
+    required this.onRideStarted,
+  });
+
+  @override
+  ConsumerState<_DriverArrivalCodeVerificationSection> createState() =>
+      _DriverArrivalCodeVerificationSectionState();
+}
+
+class _DriverArrivalCodeVerificationSectionState
+    extends ConsumerState<_DriverArrivalCodeVerificationSection> {
+  final _codeController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  void _verifyAndStart(bool isMr) {
+    final repo = ref.read(rideRepositoryProvider.notifier);
+    if (!widget.ride.arrivalCodeVerified) {
+      final result = repo.verifyArrivalCode(
+        widget.ride.id,
+        _codeController.text,
+        driverId: widget.driverId,
+      );
+      if (result != ArrivalCodeVerificationStatus.verified) {
+        setState(() {
+          switch (result) {
+            case ArrivalCodeVerificationStatus.expired:
+              _errorText = isMr
+                  ? 'पडताळणी कोडची २ मिनिटांची मुदत संपली आहे.'
+                  : 'Verification code has expired (2-minute limit).';
+            case ArrivalCodeVerificationStatus.missingCode:
+              _errorText = isMr
+                  ? 'पिकअप पडताळणी कोड अद्याप उपलब्ध नाही.'
+                  : 'Pickup verification code unavailable.';
+            case ArrivalCodeVerificationStatus.wrongDriver:
+              _errorText = isMr
+                  ? 'हा प्रवास तुमच्या चालक आयडीला नेमलेला नाही.'
+                  : 'Unauthorized driver for this ride.';
+            case ArrivalCodeVerificationStatus.invalidState:
+            case ArrivalCodeVerificationStatus.invalidCode:
+            case ArrivalCodeVerificationStatus.verified:
+              _errorText = isMr
+                  ? 'अवैध ४-अंकी पडताळणी कोड. ग्राहकाकडे तपासा.'
+                  : 'Invalid 4-digit verification code. Confirm with customer.';
+          }
+        });
+        return;
+      }
+    }
+
+    final started = repo.updateRideStatus(
+      RideStatus.rideStarted,
+      driverId: widget.driverId,
+    );
+    if (!started) return;
+
+    setState(() => _errorText = null);
+    widget.onRideStarted();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isMr ? 'स्थिती अद्यतनित: प्रवास सुरू झाला' : 'Status updated: Ride Started',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = ref.watch(stringsProvider);
+    final isMr = strings.isMr;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: context.surfaceAdaptive,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.borderAdaptive),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.ride.arrivalCodeVerified) ...[
+            Text(
+              isMr
+                  ? 'प्रवास सुरू करण्यासाठी २-मिनिटांचा कोड टाका'
+                  : 'Enter 2-Minute Pickup Verification Code',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: context.textPrimaryAdaptive,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _codeController,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 4,
+                color: context.textPrimaryAdaptive,
+              ),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '••••',
+                errorText: _errorText,
+                filled: true,
+                fillColor: context.elevatedAdaptive,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: context.borderAdaptive),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          PrimaryButton(
+            text: strings.startRide,
+            icon: Icons.play_arrow,
+            onClick: () => _verifyAndStart(isMr),
+          ),
+        ],
       ),
     );
   }

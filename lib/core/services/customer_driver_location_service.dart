@@ -1,7 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../data/models/driver_model.dart';
 import '../../data/repositories/driver_repository.dart';
+import '../config/realtime_config.dart';
+import '../realtime/realtime_events.dart';
+import '../realtime/realtime_service.dart';
 
 /// Represents the status and coordinates of an assigned driver for customer-side consumption.
 class DriverLocationResult {
@@ -148,3 +154,199 @@ class CustomerDriverLocationService {
 final customerDriverLocationServiceProvider = Provider<CustomerDriverLocationService>((ref) {
   return CustomerDriverLocationService(ref);
 });
+
+/// Reactive customer-side live driver tracking state backed by [RealtimeService].
+@immutable
+class DriverLiveTrackingState {
+  final String? rideId;
+  final String? driverId;
+  final double? latitude;
+  final double? longitude;
+  final String? h3Index;
+  final DateTime? lastUpdatedAt;
+  final bool isStale;
+  final RealtimeConnectionStatus connectionStatus;
+  final String? statusMessage;
+
+  const DriverLiveTrackingState({
+    this.rideId,
+    this.driverId,
+    this.latitude,
+    this.longitude,
+    this.h3Index,
+    this.lastUpdatedAt,
+    this.isStale = false,
+    this.connectionStatus = RealtimeConnectionStatus.disconnected,
+    this.statusMessage,
+  });
+
+  bool get hasLocation =>
+      RealtimeEventParser.isValidCoordinate(latitude, longitude);
+  bool get isLocationUnavailable => !hasLocation;
+  bool get isConnectionLost =>
+      connectionStatus == RealtimeConnectionStatus.reconnecting ||
+      connectionStatus == RealtimeConnectionStatus.error ||
+      connectionStatus == RealtimeConnectionStatus.disconnected;
+
+  DriverLiveTrackingState copyWith({
+    String? rideId,
+    bool clearRideId = false,
+    String? driverId,
+    bool clearDriverId = false,
+    double? latitude,
+    double? longitude,
+    String? h3Index,
+    bool clearLocation = false,
+    DateTime? lastUpdatedAt,
+    bool? isStale,
+    RealtimeConnectionStatus? connectionStatus,
+    String? statusMessage,
+    bool clearStatusMessage = false,
+  }) {
+    return DriverLiveTrackingState(
+      rideId: clearRideId ? null : (rideId ?? this.rideId),
+      driverId: clearDriverId ? null : (driverId ?? this.driverId),
+      latitude: clearLocation ? null : (latitude ?? this.latitude),
+      longitude: clearLocation ? null : (longitude ?? this.longitude),
+      h3Index: clearLocation ? null : (h3Index ?? this.h3Index),
+      lastUpdatedAt:
+          clearLocation ? null : (lastUpdatedAt ?? this.lastUpdatedAt),
+      isStale: isStale ?? this.isStale,
+      connectionStatus: connectionStatus ?? this.connectionStatus,
+      statusMessage: clearStatusMessage
+          ? null
+          : (statusMessage ?? this.statusMessage),
+    );
+  }
+}
+
+/// Coordinates customer-side real-time driver coordinate ingestion, staleness
+/// checks, connection-loss flagging, and post-reconnect ride state sync.
+class CustomerLiveTrackingNotifier extends Notifier<DriverLiveTrackingState> {
+  StreamSubscription<RealtimeConnectionState>? _connSub;
+  StreamSubscription<RealtimeInboundEvent>? _eventSub;
+
+  @override
+  DriverLiveTrackingState build() {
+    final realtime = ref.watch(realtimeServiceProvider);
+    _connSub?.cancel();
+    _eventSub?.cancel();
+
+    _connSub = realtime.connectionStates.listen(_onConnectionStateChanged);
+    _eventSub = realtime.events.listen(_onInboundEvent);
+
+    ref.onDispose(() {
+      _connSub?.cancel();
+      _eventSub?.cancel();
+    });
+
+    return DriverLiveTrackingState(
+      connectionStatus: realtime.currentState.status,
+    );
+  }
+
+  /// Binds tracking scope to an assigned active ride without fabricating coordinates.
+  void bindToRide({
+    required String rideId,
+    required String? driverId,
+  }) {
+    final sameRide = state.rideId == rideId && state.driverId == driverId;
+    if (sameRide) return;
+
+    state = DriverLiveTrackingState(
+      rideId: rideId,
+      driverId: driverId,
+      connectionStatus: ref.read(realtimeServiceProvider).currentState.status,
+    );
+  }
+
+  /// Clears active live tracking state when a ride ends or is cancelled.
+  void clearTracking() {
+    state = DriverLiveTrackingState(
+      connectionStatus: ref.read(realtimeServiceProvider).currentState.status,
+    );
+  }
+
+  /// Evaluates staleness of the last known driver GPS update using configured threshold.
+  void evaluateStaleness({DateTime? now}) {
+    final lastAt = state.lastUpdatedAt;
+    if (lastAt == null) return;
+
+    final threshold =
+        ref.read(realtimeConfigProvider).customerTrackingStaleThreshold;
+    final age = (now ?? DateTime.now().toUtc()).difference(lastAt.toUtc());
+    final stale = age > threshold;
+    if (stale != state.isStale) {
+      state = state.copyWith(
+        isStale: stale,
+        statusMessage: stale ? 'Driver location updates may be delayed.' : null,
+        clearStatusMessage: !stale,
+      );
+    }
+  }
+
+  /// Applies an explicit incoming [CustomerDriverLocationEvent] (after validation).
+  void applyDriverLocationEvent(
+    CustomerDriverLocationEvent event, {
+    DateTime? now,
+  }) {
+    if (state.rideId != null && state.rideId != event.rideId) return;
+    if (state.driverId != null && state.driverId != event.driverId) return;
+    if (!RealtimeEventParser.isValidCoordinate(
+      event.latitude,
+      event.longitude,
+    )) {
+      return;
+    }
+
+    final threshold =
+        ref.read(realtimeConfigProvider).customerTrackingStaleThreshold;
+    final refNow = (now ?? DateTime.now()).toUtc();
+    final isStale = refNow.difference(event.timestamp.toUtc()) > threshold;
+
+    ref.read(driverRepositoryProvider.notifier).updateDriverLocation(
+          event.driverId,
+          event.latitude,
+          event.longitude,
+        );
+
+    state = state.copyWith(
+      rideId: event.rideId,
+      driverId: event.driverId,
+      latitude: event.latitude,
+      longitude: event.longitude,
+      h3Index: event.h3Index,
+      lastUpdatedAt: event.timestamp.toUtc(),
+      isStale: isStale,
+      statusMessage: isStale ? 'Driver location updates may be delayed.' : null,
+      clearStatusMessage: !isStale,
+    );
+  }
+
+  void _onConnectionStateChanged(RealtimeConnectionState connState) {
+    final prevStatus = state.connectionStatus;
+    state = state.copyWith(connectionStatus: connState.status);
+
+    // Sync ride & driver state automatically upon recovery from a disconnect.
+    final recovered = connState.isConnected &&
+        (prevStatus == RealtimeConnectionStatus.reconnecting ||
+            prevStatus == RealtimeConnectionStatus.error ||
+            prevStatus == RealtimeConnectionStatus.disconnected);
+    if (recovered && state.rideId != null) {
+      ref.read(realtimeServiceProvider).requestRideStateSync(rideId: state.rideId);
+    }
+  }
+
+  void _onInboundEvent(RealtimeInboundEvent event) {
+    if (event is CustomerDriverLocationEvent) {
+      applyDriverLocationEvent(event);
+    } else if (event is RideStateSyncEvent && event.driverLocation != null) {
+      applyDriverLocationEvent(event.driverLocation!);
+    }
+  }
+}
+
+final customerLiveTrackingProvider =
+    NotifierProvider<CustomerLiveTrackingNotifier, DriverLiveTrackingState>(
+  CustomerLiveTrackingNotifier.new,
+);

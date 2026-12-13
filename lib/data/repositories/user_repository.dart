@@ -1,11 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/auth_token_refresher.dart';
 import '../models/user_model.dart';
 import '../models/enums.dart';
 import '../demo/demo_data.dart';
+import 'api_repository_support.dart';
 
 class UserRepositoryNotifier extends Notifier<List<UserModel>> {
   @override
   List<UserModel> build() {
+    final mode = ref.watch(repositoryDataSourceModeProvider);
+    if (mode == RepositoryDataSourceMode.api) {
+      return const [];
+    }
     return [
       DemoData.demoCustomer,
       DemoData.demoCustomer2,
@@ -13,6 +20,67 @@ class UserRepositoryNotifier extends Notifier<List<UserModel>> {
       DemoData.demoDriverUser2,
       DemoData.demoAdmin,
     ];
+  }
+
+  bool get _isApiMode =>
+      ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.api;
+
+  /// Fetches the authenticated user profile from the centralized [ApiClient]
+  /// once the backend endpoint contract is supplied; fails explicitly otherwise.
+  Future<UserModel> fetchCurrentUserRemote({
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+  }) async {
+    final apiClient = ref.read(apiClientProvider);
+    return executeApiContractCall<UserModel>(
+      apiClient: apiClient,
+      endpointPath: endpointPath,
+      call: (path) async {
+        final response = await apiClient.get<UserModel>(
+          path,
+          authPolicy: ApiAuthPolicy.authenticated,
+          cancelToken: cancelToken,
+          decoder: (json) => decodeJsonModelObject(json, UserModel.fromJson),
+        );
+        final fetched = response.data!;
+        state = [fetched, ...state.where((u) => u.id != fetched.id)];
+        return fetched;
+      },
+    );
+  }
+
+  /// Updates display name on the backend when API mode & endpoint contract are ready.
+  Future<UserModel> updateDisplayNameRemote({
+    required String name,
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+  }) async {
+    final cleanName = name.trim();
+    if (!_isApiMode && (endpointPath == null || endpointPath.trim().isEmpty)) {
+      final first = state.isNotEmpty ? state.first : null;
+      if (first != null && cleanName.isNotEmpty) {
+        final updated = first.copyWith(name: cleanName);
+        state = [updated, ...state.skip(1)];
+        return updated;
+      }
+    }
+    final apiClient = ref.read(apiClientProvider);
+    return executeApiContractCall<UserModel>(
+      apiClient: apiClient,
+      endpointPath: endpointPath,
+      call: (path) async {
+        final response = await apiClient.patch<UserModel>(
+          path,
+          body: {'name': cleanName},
+          authPolicy: ApiAuthPolicy.authenticated,
+          cancelToken: cancelToken,
+          decoder: (json) => decodeJsonModelObject(json, UserModel.fromJson),
+        );
+        final updated = response.data!;
+        state = [updated, ...state.where((u) => u.id != updated.id)];
+        return updated;
+      },
+    );
   }
 
   UserModel? login(String emailOrPhone, UserRole role) {

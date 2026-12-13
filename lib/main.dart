@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/brand/brand_config.dart';
 import 'core/router/app_router.dart';
 import 'core/services/auth_session_service.dart';
+import 'core/services/fcm_push_service.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/models/driver_model.dart';
@@ -126,8 +127,16 @@ class _DharRideAppState extends ConsumerState<DharRideApp> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       LocalNotificationService().processPendingLaunch();
+      final fcmService = ref.read(fcmPushServiceProvider);
+      await fcmService.initializeLifecycle();
+      if (!mounted) return;
+      final pendingFcmRoute = fcmService.consumePendingNavigationRoute();
+      if (pendingFcmRoute != null) {
+        ref.read(appRouterProvider).go(pendingFcmRoute);
+      }
     });
   }
 

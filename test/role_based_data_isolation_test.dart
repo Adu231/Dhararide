@@ -1,10 +1,19 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:dharride/core/config/api_config.dart';
+import 'package:dharride/core/network/api_client.dart';
+import 'package:dharride/core/network/api_exception.dart';
 import 'package:dharride/data/demo/demo_data.dart';
 import 'package:dharride/data/models/enums.dart';
 import 'package:dharride/data/models/location_model.dart';
 import 'package:dharride/data/models/notification_model.dart';
 import 'package:dharride/data/models/user_model.dart';
+import 'package:dharride/data/repositories/api_repository_support.dart';
+import 'package:dharride/data/repositories/complaint_repository.dart';
 import 'package:dharride/data/repositories/ride_repository.dart';
 import 'package:dharride/data/repositories/user_repository.dart';
 import 'package:dharride/data/repositories/driver_repository.dart';
@@ -173,6 +182,178 @@ void main() {
       );
       expect(drvNewRequestActions.any((a) => a.id == LocalNotificationService.actionAcceptRide), isTrue);
       expect(drvNewRequestActions.any((a) => a.id == LocalNotificationService.actionRejectRide), isTrue);
+    });
+  });
+
+  group('Phase 3 Repository API Readiness & Error Mapping', () {
+    test('api mode starts empty without DemoData fallbacks and fails explicitly when backend/contract unconfigured', () async {
+      final apiModeContainer = ProviderContainer(
+        overrides: [
+          repositoryDataSourceModeProvider.overrideWithValue(RepositoryDataSourceMode.api),
+        ],
+      );
+      addTearDown(apiModeContainer.dispose);
+
+      expect(apiModeContainer.read(userRepositoryProvider), isEmpty);
+      expect(apiModeContainer.read(driverRepositoryProvider), isEmpty);
+      expect(apiModeContainer.read(rideRepositoryProvider).rides, isEmpty);
+      expect(apiModeContainer.read(complaintRepositoryProvider), isEmpty);
+      expect(
+        apiModeContainer
+            .read(rideRepositoryProvider.notifier)
+            .calculateDriverEarnings('drv_01')['totalEarnings'],
+        0.0,
+        reason: 'API mode must never inject demo drv_01 earnings fallback',
+      );
+
+      await apiModeContainer.read(rideRepositoryProvider.notifier).fetchRides();
+      final rideErr = apiModeContainer.read(rideRepositoryProvider);
+      expect(rideErr.errorMessage, isNotNull);
+      expect(rideErr.rides, isEmpty);
+
+      await expectLater(
+        () => apiModeContainer.read(userRepositoryProvider.notifier).fetchCurrentUserRemote(),
+        throwsA(isA<ApiException>().having((e) => e.isBackendNotConfigured, 'isBackendNotConfigured', isTrue)),
+      );
+      await expectLater(
+        () => apiModeContainer.read(driverRepositoryProvider.notifier).fetchDriverProfileRemote(),
+        throwsA(isA<ApiException>().having((e) => e.isBackendNotConfigured, 'isBackendNotConfigured', isTrue)),
+      );
+      await expectLater(
+        () => apiModeContainer.read(complaintRepositoryProvider.notifier).fetchComplaintsRemote(),
+        throwsA(isA<ApiException>().having((e) => e.isBackendNotConfigured, 'isBackendNotConfigured', isTrue)),
+      );
+    });
+
+    test('repositories decode JSON payloads and propagate offline/auth errors via centralized ApiClient', () async {
+      const apiCfg = ApiConfig(
+        environment: ApiEnvironment.development,
+        developmentBaseUrl: 'https://dev-api.dharride.test',
+      );
+      bool forceNetworkFailure = false;
+
+      final mockClient = ApiClient(
+        config: apiCfg,
+        httpClient: MockClient((request) async {
+          if (forceNetworkFailure) {
+            throw const SocketException('No internet');
+          }
+          if (request.url.path.endsWith('/users/me')) {
+            return http.Response(
+              jsonEncode({
+                'id': 'usr_api_1',
+                'name': 'Remote Customer',
+                'phone': '9822012345',
+                'role': 'customer',
+                'language': 'mr',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/drivers/me')) {
+            return http.Response(
+              jsonEncode({
+                'id': 'drv_api_1',
+                'userId': 'usr_api_drv_1',
+                'name': 'Remote Driver',
+                'phone': '9422054321',
+                'autoNumber': 'MH-25-AZ-9999',
+                'upiId': 'driver@upi',
+                'verificationStatus': 'approved',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/rides')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'RIDE-API-1',
+                  'customerId': 'usr_api_1',
+                  'customerName': 'Remote Customer',
+                  'customerPhone': '9822012345',
+                  'pickup': {'address': 'Bus Stand', 'placeName': 'Bus Stand'},
+                  'destination': {'address': 'Station', 'placeName': 'Railway Station'},
+                  'suggestedFare': 35,
+                  'status': 'rideCompleted',
+                  'createdAt': '2026-12-12T00:00:00.000Z',
+                }
+              ]),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/complaints')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'CMP-API-1',
+                  'userId': 'usr_api_1',
+                  'userName': 'Remote Customer',
+                  'userRole': 'customer',
+                  'category': 'Fare Issue',
+                  'description': 'Test API complaint',
+                  'status': 'open',
+                  'createdAt': '2026-12-12T00:00:00.000Z',
+                }
+              ]),
+              200,
+            );
+          }
+          return http.Response('', 404);
+        }),
+      );
+
+      final apiContainer = ProviderContainer(
+        overrides: [
+          apiConfigProvider.overrideWithValue(apiCfg),
+          apiClientProvider.overrideWithValue(mockClient),
+        ],
+      );
+      addTearDown(apiContainer.dispose);
+
+      final user = await apiContainer
+          .read(userRepositoryProvider.notifier)
+          .fetchCurrentUserRemote(endpointPath: '/users/me');
+      expect(user.id, 'usr_api_1');
+      expect(apiContainer.read(userRepositoryProvider).length, 1);
+
+      final driver = await apiContainer
+          .read(driverRepositoryProvider.notifier)
+          .fetchDriverProfileRemote(endpointPath: '/drivers/me');
+      expect(driver.id, 'drv_api_1');
+
+      final rides = await apiContainer
+          .read(rideRepositoryProvider.notifier)
+          .fetchRidesRemote(endpointPath: '/rides');
+      expect(rides.length, 1);
+      expect(rides.first.id, 'RIDE-API-1');
+
+      final complaints = await apiContainer
+          .read(complaintRepositoryProvider.notifier)
+          .fetchComplaintsRemote(endpointPath: '/complaints');
+      expect(complaints.length, 1);
+      expect(complaints.first.id, 'CMP-API-1');
+
+      // Verify offline error mapping updates RideRepositoryState without fake fallback
+      forceNetworkFailure = true;
+      await expectLater(
+        () => apiContainer
+            .read(rideRepositoryProvider.notifier)
+            .fetchRidesRemote(endpointPath: '/rides', isMarathi: true),
+        throwsA(isA<ApiException>().having((e) => e.isNetworkFailure, 'isNetworkFailure', isTrue)),
+      );
+      expect(apiContainer.read(rideRepositoryProvider).isOffline, isTrue);
+
+      final authMapped = mapApiErrorToRepositoryState(
+        const ApiException(
+          type: ApiErrorType.unauthorized,
+          statusCode: 401,
+          message: 'Expired',
+        ),
+        isMarathi: true,
+      );
+      expect(authMapped.isAuthError, isTrue);
+      expect(authMapped.isOffline, isFalse);
     });
   });
 }

@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/app_update_config.dart';
+import '../../data/repositories/api_repository_support.dart';
+import '../network/api_client.dart';
+import '../network/auth_token_refresher.dart';
 
 /// Result of evaluating an [AppUpdateConfig] against the installed app version.
 class AppUpdateEvaluation {
@@ -36,6 +39,61 @@ class LocalNoOpAppUpdateSource implements AppUpdateConfigSource {
 
   @override
   Future<AppUpdateConfig?> fetchUpdateConfig() async => null;
+}
+
+/// API-backed [AppUpdateConfigSource] using the centralized [ApiClient].
+///
+/// Fails explicitly with `ApiErrorType.backendNotConfigured` when the backend
+/// base URL or [endpointPath] contract is not yet configured—never falls back
+/// to mock/sample configurations.
+class ApiAppUpdateConfigSource implements AppUpdateConfigSource {
+  static const String _envUpdatePath =
+      String.fromEnvironment('DHARRIDE_APP_UPDATE_PATH');
+
+  final ApiClient apiClient;
+  final String? endpointPath;
+
+  const ApiAppUpdateConfigSource({
+    required this.apiClient,
+    this.endpointPath,
+  });
+
+  String? get _resolvedPath {
+    final explicit = endpointPath?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final fromEnv = _envUpdatePath.trim();
+    return fromEnv.isNotEmpty ? fromEnv : null;
+  }
+
+  @override
+  Future<AppUpdateConfig?> fetchUpdateConfig() async {
+    return executeApiContractCall<AppUpdateConfig?>(
+      apiClient: apiClient,
+      endpointPath: _resolvedPath,
+      call: (path) async {
+        final response = await apiClient.get<AppUpdateConfig>(
+          path,
+          authPolicy: ApiAuthPolicy.public,
+          decoder: (json) {
+            if (json == null) {
+              return const AppUpdateConfig(
+                latestVersionName: '1.0.0',
+                latestVersionCode: 1,
+                minSupportedVersionCode: 1,
+                updateType: AppUpdateType.optional,
+                title: 'New Update Available',
+                description: '',
+                releaseNotes: '',
+                enabled: false,
+              );
+            }
+            return decodeJsonModelObject(json, AppUpdateConfig.fromJson);
+          },
+        );
+        return response.data;
+      },
+    );
+  }
 }
 
 /// Outcome of invoking the Google Play In-App Update preparation hook.
@@ -187,7 +245,16 @@ class AppUpdateService {
   }
 }
 
+final appUpdateConfigSourceProvider = Provider<AppUpdateConfigSource>((ref) {
+  final mode = ref.watch(repositoryDataSourceModeProvider);
+  if (mode == RepositoryDataSourceMode.api) {
+    return ApiAppUpdateConfigSource(apiClient: ref.watch(apiClientProvider));
+  }
+  return const LocalNoOpAppUpdateSource();
+});
+
 final appUpdateServiceProvider = Provider<AppUpdateService>((ref) {
-  return const AppUpdateService();
+  final configSource = ref.watch(appUpdateConfigSourceProvider);
+  return AppUpdateService(configSource: configSource);
 });
 

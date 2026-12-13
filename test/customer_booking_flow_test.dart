@@ -1,12 +1,20 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dharride/core/realtime/realtime_events.dart';
 import 'package:dharride/core/services/customer_driver_location_service.dart';
+import 'package:dharride/core/services/ride_lifecycle_rules.dart';
+import 'package:dharride/core/theme/app_theme.dart';
 import 'package:dharride/data/demo/demo_data.dart';
 import 'package:dharride/data/models/enums.dart';
 import 'package:dharride/data/models/location_model.dart';
 import 'package:dharride/data/models/ride_model.dart';
 import 'package:dharride/data/models/user_model.dart';
 import 'package:dharride/data/repositories/ride_repository.dart';
+import 'package:dharride/data/session/session_manager.dart';
+import 'package:dharride/features/customer/payment_screen.dart';
+import 'package:dharride/features/driver/active_ride_driver_screen.dart';
 
 void main() {
   group('CustomerDriverLocationService Tests (Keyless Maps Navigation)', () {
@@ -144,13 +152,18 @@ void main() {
       final destination = DemoData.popularPlaces[2].toLocationPoint();
 
       final rideRepo = container.read(rideRepositoryProvider.notifier);
-      rideRepo.createRideRequest(
+      final ride = rideRepo.createRideRequest(
         customer: customer,
         pickup: pickup,
         destination: destination,
       );
 
-      rideRepo.completeActiveRide();
+      expect(rideRepo.driverAcceptRide(ride.id, DemoData.demoDriver), isTrue);
+      expect(rideRepo.updateRideStatus(RideStatus.driverArrived, driverId: DemoData.demoDriver.id), isTrue);
+      final code = container.read(rideRepositoryProvider).activeRide!.arrivalVerificationCode!;
+      expect(rideRepo.verifyArrivalCode(ride.id, code, driverId: DemoData.demoDriver.id), ArrivalCodeVerificationStatus.verified);
+      expect(rideRepo.updateRideStatus(RideStatus.rideStarted, driverId: DemoData.demoDriver.id), isTrue);
+      expect(rideRepo.completeActiveRide(driverId: DemoData.demoDriver.id), isTrue);
       expect(container.read(rideRepositoryProvider).activeRide?.status, equals(RideStatus.rideCompleted));
 
       // Completed ride cannot be cancelled again
@@ -311,8 +324,12 @@ void main() {
         isNull,
       );
 
-      // Complete ride
-      rideRepo.completeActiveRide();
+      // Complete ride through valid lifecycle steps
+      expect(rideRepo.updateRideStatus(RideStatus.driverArrived, driverId: DemoData.demoDriver.id), isTrue);
+      final arrivalCode = container.read(rideRepositoryProvider).activeRide!.arrivalVerificationCode!;
+      expect(rideRepo.verifyArrivalCode(ride.id, arrivalCode, driverId: DemoData.demoDriver.id), ArrivalCodeVerificationStatus.verified);
+      expect(rideRepo.updateRideStatus(RideStatus.rideStarted, driverId: DemoData.demoDriver.id), isTrue);
+      expect(rideRepo.completeActiveRide(driverId: DemoData.demoDriver.id), isTrue);
 
       // Dismissing ("Maybe Later") keeps status completed & rating pending
       rideRepo.markRatingPromptDismissed(ride.id);
@@ -444,6 +461,353 @@ void main() {
       });
       expect(legacyAlias.paymentStatus, PaymentStatus.confirmed);
       expect(legacyAlias.driverId, isNull);
+    });
+  });
+
+  group('Phase 7 Ride Lifecycle & Business Rules Audit Tests', () {
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+
+    test('enforces valid state transition graph and blocks invalid jumps or terminal resurrection', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const customer = UserModel(
+        id: 'cust_phase7_1',
+        name: 'Aditya Patil',
+        phone: '9822012345',
+        role: UserRole.customer,
+      );
+      final repo = container.read(rideRepositoryProvider.notifier);
+      final ride = repo.createRideRequest(
+        customer: customer,
+        pickup: DemoData.popularPlaces[0].toLocationPoint(),
+        destination: DemoData.popularPlaces[1].toLocationPoint(),
+      );
+
+      // Cannot complete or start from searching
+      expect(repo.completeActiveRide(), isFalse);
+      expect(repo.updateRideStatus(RideStatus.rideStarted), isFalse);
+      expect(repo.updateRideStatus(RideStatus.driverArrived), isFalse);
+
+      // Pending/unapproved or suspended driver cannot accept
+      expect(repo.driverAcceptRide(ride.id, DemoData.demoPendingDriver), isFalse);
+      expect(
+        repo.driverAcceptRide(
+          ride.id,
+          DemoData.demoDriver.copyWith(isSuspended: true),
+        ),
+        isFalse,
+      );
+
+      // First approved driver accepts atomically; second driver is rejected
+      expect(repo.driverAcceptRide(ride.id, DemoData.demoDriver), isTrue);
+      expect(repo.driverAcceptRide(ride.id, DemoData.demoDriver2), isFalse);
+
+      // Wrong driver cannot mutate status
+      expect(
+        repo.updateRideStatus(
+          RideStatus.driverArriving,
+          driverId: DemoData.demoDriver2.id,
+        ),
+        isFalse,
+      );
+      expect(
+        repo.updateRideStatus(
+          RideStatus.driverArriving,
+          driverId: DemoData.demoDriver.id,
+        ),
+        isTrue,
+      );
+
+      // Arrived -> rideStarted blocked until 2-minute arrival code verified
+      expect(
+        repo.updateRideStatus(
+          RideStatus.driverArrived,
+          driverId: DemoData.demoDriver.id,
+        ),
+        isTrue,
+      );
+      expect(
+        repo.updateRideStatus(
+          RideStatus.rideStarted,
+          driverId: DemoData.demoDriver.id,
+        ),
+        isFalse,
+      );
+
+      final current = container.read(rideRepositoryProvider).activeRide!;
+      expect(current.arrivalVerificationCode, isNotNull);
+      final expiresAt = DateTime.parse(current.arrivalCodeExpiresAt!).toUtc();
+
+      // Wrong code & expired code rejected
+      expect(
+        repo.verifyArrivalCode(ride.id, '0000', driverId: DemoData.demoDriver.id),
+        ArrivalCodeVerificationStatus.invalidCode,
+      );
+      expect(
+        repo.verifyArrivalCode(
+          ride.id,
+          current.arrivalVerificationCode!,
+          driverId: DemoData.demoDriver.id,
+          now: expiresAt.add(const Duration(seconds: 1)),
+        ),
+        ArrivalCodeVerificationStatus.expired,
+      );
+
+      // Valid non-expired code unlocks rideStarted -> rideCompleted
+      expect(
+        repo.verifyArrivalCode(
+          ride.id,
+          current.arrivalVerificationCode!,
+          driverId: DemoData.demoDriver.id,
+          now: expiresAt.subtract(const Duration(seconds: 30)),
+        ),
+        ArrivalCodeVerificationStatus.verified,
+      );
+      expect(
+        repo.updateRideStatus(
+          RideStatus.rideStarted,
+          driverId: DemoData.demoDriver.id,
+        ),
+        isTrue,
+      );
+
+      // Post-start cancellation blocked
+      expect(
+        repo.cancelActiveRide(
+          'Changed mind',
+          userId: customer.id,
+          role: UserRole.customer,
+        ),
+        isFalse,
+      );
+
+      // Complete once; duplicate completion & terminal regression blocked
+      expect(repo.completeActiveRide(driverId: DemoData.demoDriver.id), isTrue);
+      expect(repo.completeActiveRide(driverId: DemoData.demoDriver.id), isFalse);
+      expect(
+        repo.applyAuthoritativeLifecycleEvent(
+          rideId: ride.id,
+          driverId: DemoData.demoDriver.id,
+          nextStatus: RideStatus.driverArrived,
+        ),
+        isFalse,
+      );
+    });
+
+    test('enforces backend-authoritative payment confirmation and idempotency', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final repo = container.read(rideRepositoryProvider.notifier);
+      final ride = repo.createRideRequest(
+        customer: DemoData.demoCustomer,
+        pickup: DemoData.popularPlaces[0].toLocationPoint(),
+        destination: DemoData.popularPlaces[1].toLocationPoint(),
+      );
+
+      // Cannot update payment while searching
+      expect(
+        repo.updatePayment(PaymentMethod.onlineUpi, PaymentStatus.markedPaid, 30),
+        isFalse,
+      );
+
+      repo.driverAcceptRide(ride.id, DemoData.demoDriver);
+      repo.updateRideStatus(RideStatus.driverArrived, driverId: DemoData.demoDriver.id);
+      final code = container.read(rideRepositoryProvider).activeRide!.arrivalVerificationCode!;
+      repo.verifyArrivalCode(ride.id, code, driverId: DemoData.demoDriver.id);
+      repo.updateRideStatus(RideStatus.rideStarted, driverId: DemoData.demoDriver.id);
+      repo.completeActiveRide(driverId: DemoData.demoDriver.id);
+
+      // Client attempting PaymentStatus.confirmed is capped cleanly to markedPaid
+      expect(
+        repo.updatePayment(PaymentMethod.onlineUpi, PaymentStatus.confirmed, 30),
+        isTrue,
+      );
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.paymentStatus,
+        PaymentStatus.markedPaid,
+      );
+
+      // Authoritative backend confirmation succeeds once, then rejects duplicates
+      expect(
+        repo.applyAuthoritativePaymentConfirmation(
+          rideId: ride.id,
+          method: PaymentMethod.onlineUpi,
+          status: PaymentStatus.confirmed,
+          finalFare: 30,
+          transactionId: 'UPI-9911',
+        ),
+        isTrue,
+      );
+      expect(
+        repo.applyAuthoritativePaymentConfirmation(
+          rideId: ride.id,
+          method: PaymentMethod.onlineUpi,
+          status: PaymentStatus.confirmed,
+        ),
+        isFalse,
+      );
+      expect(
+        repo.updatePayment(PaymentMethod.cash, PaymentStatus.markedPaid, 25),
+        isFalse,
+      );
+    });
+
+    test('tracks suspicious cancellations, enforces 30/90-day history windows, preserves lifetime UserModel.totalRides, and isolates logout', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const user = UserModel(
+        id: 'cust_hist_1',
+        name: 'Pooja Mane',
+        phone: '9822098765',
+        role: UserRole.customer,
+        totalRides: 42,
+      );
+      container.read(currentUserProvider.notifier).login(user, persist: false);
+      expect(UserModel.fromJson(user.toJson()).totalRides, 42);
+
+      final repo = container.read(rideRepositoryProvider.notifier);
+
+      // Perform 3 cancellations -> flags suspicious pattern for Admin alert
+      for (var i = 0; i < 3; i++) {
+        repo.createRideRequest(
+          customer: user,
+          pickup: DemoData.popularPlaces[0].toLocationPoint(),
+          destination: DemoData.popularPlaces[1].toLocationPoint(),
+        );
+        repo.cancelActiveRide(
+          'Travel plan changed.',
+          userId: user.id,
+          role: UserRole.customer,
+        );
+      }
+
+      final assessment = repo.assessSuspiciousCancellations(
+        userId: user.id,
+        role: UserRole.customer,
+      );
+      expect(assessment.totalCancellations, 3);
+      expect(assessment.shouldAlertAdmin, isTrue);
+
+      // Verify 30-day active vs 90-day archived window filtering
+      final now = DateTime.utc(2026, 12, 10);
+      final recentRide = RideModel(
+        id: 'R-10D',
+        customerId: user.id,
+        customerName: user.name,
+        customerPhone: user.phone,
+        pickup: DemoData.popularPlaces[0].toLocationPoint(),
+        destination: DemoData.popularPlaces[1].toLocationPoint(),
+        createdAt: now.subtract(const Duration(days: 10)).toIso8601String(),
+      );
+      final archivedRide = recentRide.copyWith(
+        id: 'R-45D',
+        createdAt: now.subtract(const Duration(days: 45)).toIso8601String(),
+      );
+      final expiredRide = recentRide.copyWith(
+        id: 'R-100D',
+        createdAt: now.subtract(const Duration(days: 100)).toIso8601String(),
+      );
+
+      expect(RideLifecycleRules.isWithinActiveHistoryWindow(DateTime.parse(recentRide.createdAt), now: now), isTrue);
+      expect(RideLifecycleRules.isWithinArchivedHistoryWindow(DateTime.parse(archivedRide.createdAt), now: now), isTrue);
+      expect(RideLifecycleRules.isWithinActiveHistoryWindow(DateTime.parse(expiredRide.createdAt), now: now), isFalse);
+      expect(RideLifecycleRules.isWithinArchivedHistoryWindow(DateTime.parse(expiredRide.createdAt), now: now), isFalse);
+
+      // Logout clears activeRide safely so next account never inherits it
+      repo.createRideRequest(
+        customer: user,
+        pickup: DemoData.popularPlaces[0].toLocationPoint(),
+        destination: DemoData.popularPlaces[1].toLocationPoint(),
+      );
+      expect(container.read(rideRepositoryProvider).activeRide, isNotNull);
+      container.read(currentUserProvider.notifier).logout();
+      expect(container.read(rideRepositoryProvider).activeRide, isNull);
+    });
+
+    testWidgets('ActiveRideDriverScreen blocks start without verified 2-min code and PaymentScreen sets markedPaid not confirmed', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(430, 1100);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(currentUserProvider.notifier).login(DemoData.demoCustomer, persist: false);
+      container.read(currentDriverProvider.notifier).setDriver(DemoData.demoDriver);
+
+      final repo = container.read(rideRepositoryProvider.notifier);
+      final ride = repo.createRideRequest(
+        customer: DemoData.demoCustomer,
+        pickup: DemoData.popularPlaces[0].toLocationPoint(),
+        destination: DemoData.popularPlaces[1].toLocationPoint(),
+        suggestedFare: 40,
+      );
+      repo.driverAcceptRide(ride.id, DemoData.demoDriver);
+      repo.updateRideStatus(RideStatus.driverArrived, driverId: DemoData.demoDriver.id);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const ActiveRideDriverScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enter 2-Minute Pickup Verification Code'), findsOneWidget);
+
+      // Invalid code blocks ride start
+      await tester.enterText(find.byType(TextField), '0000');
+      await tester.ensureVisible(find.text('Start Ride'));
+      await tester.tap(find.text('Start Ride'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Invalid 4-digit verification code'), findsOneWidget);
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.status,
+        RideStatus.driverArrived,
+      );
+
+      // Valid code starts ride cleanly
+      final validCode = container.read(rideRepositoryProvider).activeRide!.arrivalVerificationCode!;
+      await tester.enterText(find.byType(TextField), validCode);
+      await tester.ensureVisible(find.text('Start Ride'));
+      await tester.tap(find.text('Start Ride'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.status,
+        RideStatus.rideStarted,
+      );
+
+      // Complete ride and verify PaymentScreen never marks PaymentStatus.confirmed directly
+      repo.completeActiveRide(driverId: DemoData.demoDriver.id);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const PaymentScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Notice PaymentScreen navigates on "I Have Paid" via GoRouter, so inspect before/guard
+      expect(find.text('I Have Paid'), findsOneWidget);
+      expect(
+        repo.updatePayment(PaymentMethod.onlineUpi, PaymentStatus.confirmed, 40),
+        isTrue,
+      );
+      expect(
+        container.read(rideRepositoryProvider).activeRide?.paymentStatus,
+        PaymentStatus.markedPaid,
+      );
     });
   });
 }

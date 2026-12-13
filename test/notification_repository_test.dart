@@ -1,8 +1,16 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:dharride/core/config/api_config.dart';
+import 'package:dharride/core/network/api_client.dart';
+import 'package:dharride/core/network/api_exception.dart';
 import 'package:dharride/data/models/enums.dart';
 import 'package:dharride/data/models/notification_model.dart';
 import 'package:dharride/data/models/notification_settings_model.dart';
+import 'package:dharride/data/repositories/api_repository_support.dart';
 import 'package:dharride/data/repositories/notification_repository.dart';
 
 void main() {
@@ -171,6 +179,131 @@ void main() {
       final defaults = NotificationSettingsModel.fromJson(const {});
       expect(defaults.rideUpdates, isTrue);
       expect(defaults.updatedAt, isNull);
+    });
+  });
+
+  group('NotificationRepository API Mode Readiness', () {
+    test('starts empty in api mode, rejects unconfigured contract cleanly, and propagates offline/API errors', () async {
+      final unconfiguredContainer = ProviderContainer(
+        overrides: [
+          repositoryDataSourceModeProvider.overrideWithValue(RepositoryDataSourceMode.api),
+        ],
+      );
+      addTearDown(unconfiguredContainer.dispose);
+
+      expect(unconfiguredContainer.read(notificationRepositoryProvider).notifications, isEmpty);
+      unconfiguredContainer.read(notificationRepositoryProvider.notifier).resetToMockData();
+      expect(unconfiguredContainer.read(notificationRepositoryProvider).notifications, isEmpty);
+
+      await expectLater(
+        () => unconfiguredContainer
+            .read(notificationRepositoryProvider.notifier)
+            .fetchNotificationsRemote(),
+        throwsA(isA<ApiException>().having((e) => e.isBackendNotConfigured, 'isBackendNotConfigured', isTrue)),
+      );
+      final errState = unconfiguredContainer.read(notificationRepositoryProvider);
+      expect(errState.errorMessage, isNotNull);
+      expect(errState.isLoading, isFalse);
+
+      // Network failure sets isOffline: true without falling back to DemoData
+      final offlineContainer = ProviderContainer(
+        overrides: [
+          apiConfigProvider.overrideWithValue(
+            const ApiConfig(
+              environment: ApiEnvironment.development,
+              developmentBaseUrl: 'https://dev-api.dharride.test',
+            ),
+          ),
+          apiClientProvider.overrideWithValue(
+            ApiClient(
+              config: const ApiConfig(
+                environment: ApiEnvironment.development,
+                developmentBaseUrl: 'https://dev-api.dharride.test',
+              ),
+              httpClient: MockClient((_) async => throw const SocketException('Offline')),
+            ),
+          ),
+        ],
+      );
+      addTearDown(offlineContainer.dispose);
+
+      await expectLater(
+        () => offlineContainer
+            .read(notificationRepositoryProvider.notifier)
+            .fetchNotificationsRemote(endpointPath: '/notifications'),
+        throwsA(isA<ApiException>().having((e) => e.isNetworkFailure, 'isNetworkFailure', isTrue)),
+      );
+      final offlineState = offlineContainer.read(notificationRepositoryProvider);
+      expect(offlineState.isOffline, isTrue);
+      expect(offlineState.notifications, isEmpty);
+    });
+
+    test('hydrates notifications and syncs NotificationSettingsModel via centralized ApiClient', () async {
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'remote_n_1',
+                'title': 'Service Update',
+                'message': 'Zero commission active.',
+                'notificationType': 'general_announcement',
+                'targetAudience': 'allUsers',
+                'createdAt': '2026-12-12T00:00:00.000Z',
+                'isRead': false,
+              }
+            ]),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'rideUpdates': true,
+            'bookingAlerts': false,
+            'notificationSounds': true,
+            'vibration': true,
+            'promotionalAlerts': false,
+            'updatedAt': '2026-12-12T01:00:00.000Z',
+          }),
+          200,
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          apiConfigProvider.overrideWithValue(
+            const ApiConfig(
+              environment: ApiEnvironment.development,
+              developmentBaseUrl: 'https://dev-api.dharride.test',
+            ),
+          ),
+          apiClientProvider.overrideWithValue(
+            ApiClient(
+              config: const ApiConfig(
+                environment: ApiEnvironment.development,
+                developmentBaseUrl: 'https://dev-api.dharride.test',
+              ),
+              httpClient: mockHttp,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final list = await container
+          .read(notificationRepositoryProvider.notifier)
+          .fetchNotificationsRemote(endpointPath: '/notifications');
+      expect(list.length, 1);
+      expect(list.first.id, 'remote_n_1');
+      expect(container.read(notificationRepositoryProvider).notifications.length, 1);
+
+      final settingsNotifier = container.read(notificationSettingsProvider.notifier);
+      settingsNotifier.toggleBookingAlerts(false);
+      final synced = await settingsNotifier.syncSettingsRemote(
+        endpointPath: '/notification-settings',
+      );
+      expect(synced.bookingAlerts, isFalse);
+      expect(container.read(notificationSettingsProvider).updatedAt, isNotNull);
     });
   });
 }

@@ -61,6 +61,9 @@ export const RatingsReviewsPage: React.FC = () => {
       const data = await adminService.getRides();
       setRides(data);
     } catch (err) {
+      setRides([]);
+      setSelectedRide(null);
+      setQuickModeration(null);
       setError(
         err instanceof Error
           ? err.message

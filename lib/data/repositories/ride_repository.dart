@@ -1,4 +1,12 @@
+import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/config/realtime_config.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/auth_token_refresher.dart';
+import '../../core/realtime/realtime_events.dart';
+import '../../core/realtime/realtime_service.dart';
+import '../../core/services/ride_lifecycle_rules.dart';
+import '../session/session_manager.dart';
 import '../models/enums.dart';
 import '../models/location_model.dart';
 import '../models/ride_model.dart';
@@ -6,6 +14,7 @@ import '../models/ride_rating_model.dart';
 import '../models/user_model.dart';
 import '../models/driver_model.dart';
 import '../demo/demo_data.dart';
+import 'api_repository_support.dart';
 
 class RideRepositoryState {
   final List<RideModel> rides;
@@ -50,8 +59,36 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
 
   @override
   RideRepositoryState build() {
+    final mode = ref.watch(repositoryDataSourceModeProvider);
+    ref.listen<UserModel?>(currentUserProvider, (prev, next) {
+      final loggedOut = prev != null && next == null;
+      final switchedUser =
+          prev != null && next != null && prev.id != next.id;
+      if (loggedOut || switchedUser) {
+        clearSessionRidesOnLogout(clearRideList: mode == RepositoryDataSourceMode.api);
+      }
+    });
+
+    if (mode == RepositoryDataSourceMode.api) {
+      return const RideRepositoryState(rides: [], activeRide: null);
+    }
     return RideRepositoryState(rides: DemoData.initialRides, activeRide: null);
   }
+
+  /// Clears active ride state cleanly on logout or account switching so another
+  /// user cannot view a prior user's session ride.
+  void clearSessionRidesOnLogout({bool clearRideList = false}) {
+    state = state.copyWith(
+      clearActiveRide: true,
+      rides: clearRideList ? const [] : null,
+      ratings: clearRideList ? const [] : null,
+      clearError: true,
+      isOffline: false,
+    );
+  }
+
+  bool get _isMockMode =>
+      ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.mock;
 
   /// Returns only the rides booked by the specified customer.
   List<RideModel> getRidesForCustomer(String customerId) {
@@ -142,8 +179,8 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
       }
     }
 
-    // Include fallback baseline if no seed rides exist yet for driver
-    if (totalEarnings == 0.0 && driverId == 'drv_01') {
+    // Include fallback baseline ONLY in mock/demo mode when no seed rides exist for drv_01
+    if (_isMockMode && totalEarnings == 0.0 && driverId == 'drv_01') {
       totalEarnings = 50.0; // RIDE-9021 (20) + RIDE-9018 (30)
       todayEarnings = 20.0;
       todayRidesCount = 1;
@@ -201,51 +238,213 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     return newRide;
   }
 
-  void driverAcceptRide(String rideId, DriverModel driver) {
-    final active = state.activeRide;
-    if (active != null && active.id == rideId) {
-      final updated = active.copyWith(
-        driverId: driver.id,
-        driverName: driver.name,
-        driverPhone: driver.phone,
-        autoNumber: driver.autoNumber,
-        driverRating: driver.rating,
-        driverUpiId: driver.upiId,
-        status: RideStatus.driverAccepted,
-        acceptedAt: 'Just now',
-      );
-      _updateRide(updated);
+  /// Enforces atomic single-driver acceptance from `searching -> driverAccepted`
+  /// for approved, non-suspended drivers only.
+  bool driverAcceptRide(String rideId, DriverModel driver) {
+    final target = getRideById(rideId);
+    if (target == null) return false;
+    if (driver.verificationStatus != DriverVerificationStatus.approved ||
+        driver.isSuspended) {
+      return false;
     }
+    if (!RideLifecycleRules.isValidTransition(
+          target.status,
+          RideStatus.driverAccepted,
+        ) ||
+        (target.driverId != null && target.driverId!.isNotEmpty)) {
+      return false;
+    }
+
+    final updated = target.copyWith(
+      driverId: driver.id,
+      driverName: driver.name,
+      driverPhone: driver.phone,
+      autoNumber: driver.autoNumber,
+      driverRating: driver.rating,
+      driverUpiId: driver.upiId,
+      status: RideStatus.driverAccepted,
+      acceptedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _updateRide(updated);
+    return true;
   }
 
-  void updateRideStatus(RideStatus status, {String? driverId}) {
-    final active = state.activeRide;
-    if (active != null) {
-      if (driverId != null && active.driverId != null && active.driverId != driverId) {
-        return; // Unauthorized: not the assigned driver
+  String _generateFourDigitCode() {
+    final rng = math.Random.secure();
+    return (1000 + rng.nextInt(9000)).toString();
+  }
+
+  /// Verifies the 2-minute pickup code before a ride may transition to `rideStarted`.
+  ArrivalCodeVerificationStatus verifyArrivalCode(
+    String rideId,
+    String rawCode, {
+    String? driverId,
+    DateTime? now,
+  }) {
+    final target = getRideById(rideId);
+    if (target == null || target.status != RideStatus.driverArrived) {
+      return ArrivalCodeVerificationStatus.invalidState;
+    }
+    if (driverId != null &&
+        target.driverId != null &&
+        target.driverId != driverId) {
+      return ArrivalCodeVerificationStatus.wrongDriver;
+    }
+
+    final expectedCode = target.arrivalVerificationCode?.trim() ?? '';
+    if (expectedCode.isEmpty) {
+      return ArrivalCodeVerificationStatus.missingCode;
+    }
+
+    final expiresAtStr = target.arrivalCodeExpiresAt;
+    if (expiresAtStr != null && expiresAtStr.isNotEmpty) {
+      final expiresAt = DateTime.tryParse(expiresAtStr)?.toUtc();
+      final refNow = (now ?? DateTime.now()).toUtc();
+      if (expiresAt != null && refNow.isAfter(expiresAt)) {
+        return ArrivalCodeVerificationStatus.expired;
       }
-      final updated = active.copyWith(
-        status: status,
-        completedAt: status == RideStatus.rideCompleted ? 'Just now' : active.completedAt,
-      );
-      _updateRide(updated);
     }
+
+    if (rawCode.trim() != expectedCode) {
+      return ArrivalCodeVerificationStatus.invalidCode;
+    }
+
+    _updateRide(target.copyWith(arrivalCodeVerified: true));
+    return ArrivalCodeVerificationStatus.verified;
   }
 
-  void updatePayment(PaymentMethod method, PaymentStatus status, double? finalFare) {
+  /// Regenerates a 2-minute pickup verification code in local mock mode only.
+  bool refreshMockArrivalCode(String rideId, {DateTime? now}) {
+    if (!_isMockMode) return false;
+    final target = getRideById(rideId);
+    if (target == null || target.status != RideStatus.driverArrived) {
+      return false;
+    }
+    final refNow = (now ?? DateTime.now()).toUtc();
+    _updateRide(
+      target.copyWith(
+        arrivalVerificationCode: _generateFourDigitCode(),
+        arrivalCodeExpiresAt: refNow
+            .add(RideLifecycleRules.arrivalVerificationWindow)
+            .toIso8601String(),
+        arrivalCodeVerified: false,
+      ),
+    );
+    return true;
+  }
+
+  /// Advances ride status while enforcing the finalized lifecycle state graph,
+  /// driver ownership, and 2-minute arrival code verification prior to start.
+  bool updateRideStatus(RideStatus status, {String? driverId}) {
     final active = state.activeRide;
-    if (active != null) {
-      final updated = active.copyWith(
+    if (active == null) return false;
+
+    if (driverId != null &&
+        active.driverId != null &&
+        active.driverId != driverId) {
+      return false; // Unauthorized: not the assigned driver
+    }
+
+    if (!RideLifecycleRules.isValidTransition(active.status, status)) {
+      return false;
+    }
+
+    // 2-minute arrival verification code must be verified before starting the trip.
+    if (status == RideStatus.rideStarted && !active.arrivalCodeVerified) {
+      return false;
+    }
+
+    var nextCode = active.arrivalVerificationCode;
+    var nextCodeExpiry = active.arrivalCodeExpiresAt;
+    var nextVerified = active.arrivalCodeVerified;
+
+    if (status == RideStatus.driverArrived &&
+        _isMockMode &&
+        (nextCode == null || nextCode.isEmpty)) {
+      nextCode = _generateFourDigitCode();
+      nextCodeExpiry = DateTime.now()
+          .toUtc()
+          .add(RideLifecycleRules.arrivalVerificationWindow)
+          .toIso8601String();
+      nextVerified = false;
+    }
+
+    final updated = active.copyWith(
+      status: status,
+      arrivalVerificationCode: nextCode,
+      arrivalCodeExpiresAt: nextCodeExpiry,
+      arrivalCodeVerified: nextVerified,
+      completedAt: status == RideStatus.rideCompleted
+          ? DateTime.now().toUtc().toIso8601String()
+          : active.completedAt,
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Client-side payment intent update.
+  ///
+  /// Customer/Driver clients may mark payment as `markedPaid` only after ride
+  /// assignment/completion, and CANNOT independently confirm payment (`confirmed`);
+  /// payment confirmation must come from [applyAuthoritativePaymentConfirmation].
+  bool updatePayment(
+    PaymentMethod method,
+    PaymentStatus status,
+    double? finalFare, {
+    String? transactionId,
+  }) {
+    final active = state.activeRide;
+    if (active == null) return false;
+    if (active.status == RideStatus.searching ||
+        active.status == RideStatus.cancelled) {
+      return false;
+    }
+    if (active.paymentStatus == PaymentStatus.confirmed) {
+      return false; // Prevent duplicate mutation once backend-confirmed
+    }
+
+    final safeClientStatus = status == PaymentStatus.confirmed
+        ? PaymentStatus.markedPaid
+        : status;
+
+    final updated = active.copyWith(
+      paymentMethod: method,
+      paymentStatus: safeClientStatus,
+      finalFare: finalFare ?? active.finalFare,
+      transactionId: transactionId ?? active.transactionId,
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Applies backend-authoritative payment confirmation (`confirmed`, etc.).
+  bool applyAuthoritativePaymentConfirmation({
+    required String rideId,
+    required PaymentMethod method,
+    required PaymentStatus status,
+    double? finalFare,
+    String? transactionId,
+  }) {
+    final target = getRideById(rideId);
+    if (target == null || target.status == RideStatus.cancelled) return false;
+    if (target.paymentStatus == PaymentStatus.confirmed &&
+        status == PaymentStatus.confirmed) {
+      return false; // Idempotent guard against duplicate confirmation
+    }
+
+    _updateRide(
+      target.copyWith(
         paymentMethod: method,
         paymentStatus: status,
-        finalFare: finalFare ?? active.finalFare,
-      );
-      _updateRide(updated);
-    }
+        finalFare: finalFare ?? target.finalFare,
+        transactionId: transactionId ?? target.transactionId,
+      ),
+    );
+    return true;
   }
 
-  void completeActiveRide({String? driverId}) {
-    updateRideStatus(RideStatus.rideCompleted, driverId: driverId);
+  bool completeActiveRide({String? driverId}) {
+    return updateRideStatus(RideStatus.rideCompleted, driverId: driverId);
   }
 
   bool cancelActiveRide(
@@ -260,9 +459,8 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     final active = state.activeRide;
     if (active == null) return false;
 
-    // A completed or already cancelled ride cannot be cancelled again.
-    if (active.status == RideStatus.rideCompleted ||
-        active.status == RideStatus.cancelled) {
+    // Enforce pre-start cancellation rules and block terminal/started rides.
+    if (!RideLifecycleRules.canCancelStatus(active.status)) {
       return false;
     }
 
@@ -419,17 +617,279 @@ class RideRepositoryNotifier extends Notifier<RideRepositoryState> {
     state = state.copyWith(clearError: true, isOffline: false);
   }
 
-  /// Refreshes ride history & earnings cleanly using existing local state until backend integration.
+  /// Refreshes ride history & earnings. Uses local mock state in mock mode, or
+  /// delegates to [fetchRidesRemote] in API mode (failing explicitly when unconfigured).
   Future<void> fetchRides() async {
+    if (_isMockMode) {
+      state = state.copyWith(isLoading: true, clearError: true, isOffline: false);
+      state = state.copyWith(isLoading: false, clearError: true, isOffline: false);
+      return;
+    }
+    try {
+      await fetchRidesRemote();
+    } catch (_) {
+      // Mapped error & offline flags are already recorded in state by fetchRidesRemote.
+    }
+  }
+
+  /// Fetches authenticated rides via the centralized [ApiClient] once the backend
+  /// endpoint contract is configured; fails explicitly with [ApiErrorType.backendNotConfigured]
+  /// rather than returning mock rides.
+  Future<List<RideModel>> fetchRidesRemote({
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+    bool isMarathi = false,
+  }) async {
     state = state.copyWith(isLoading: true, clearError: true, isOffline: false);
-    state = state.copyWith(isLoading: false, clearError: true, isOffline: false);
+    final apiClient = ref.read(apiClientProvider);
+    try {
+      final fetched = await executeApiContractCall<List<RideModel>>(
+        apiClient: apiClient,
+        endpointPath: endpointPath,
+        call: (path) async {
+          final response = await apiClient.get<List<RideModel>>(
+            path,
+            authPolicy: ApiAuthPolicy.authenticated,
+            cancelToken: cancelToken,
+            decoder: (json) => decodeJsonModelList(json, RideModel.fromJson),
+          );
+          return response.data ?? const [];
+        },
+      );
+      state = state.copyWith(
+        rides: fetched,
+        isLoading: false,
+        clearError: true,
+        isOffline: false,
+      );
+      return fetched;
+    } catch (error) {
+      final mapped = mapApiErrorToRepositoryState(error, isMarathi: isMarathi);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: mapped.message,
+        isOffline: mapped.isOffline,
+      );
+      rethrow;
+    }
   }
 
   void _updateRide(RideModel updated) {
-    final updatedList = state.rides.map((r) => r.id == updated.id ? updated : r).toList();
+    final existingIndex = state.rides.indexWhere((r) => r.id == updated.id);
+    final updatedList = existingIndex >= 0
+        ? state.rides.map((r) => r.id == updated.id ? updated : r).toList()
+        : [updated, ...state.rides];
     state = state.copyWith(
       rides: updatedList,
-      activeRide: updated,
+      activeRide: (state.activeRide == null || state.activeRide?.id == updated.id)
+          ? updated
+          : state.activeRide,
+    );
+  }
+
+  /// Applies an authoritative backend-confirmed [DriverAcceptedRideEvent].
+  ///
+  /// Enforces atomic first-acceptance semantics: ignores stale acceptance events
+  /// if the ride is already assigned to another driver or in a terminal state.
+  bool applyAuthoritativeDriverAcceptance(DriverAcceptedRideEvent event) {
+    final target = getRideById(event.rideId);
+    if (target == null) return false;
+    if (!RideLifecycleRules.isValidTransition(
+          target.status,
+          RideStatus.driverAccepted,
+        ) ||
+        (target.driverId != null &&
+            target.driverId!.isNotEmpty &&
+            target.driverId != event.driverId)) {
+      return false;
+    }
+
+    final updated = target.copyWith(
+      driverId: event.driverId,
+      driverName: event.driverName,
+      driverPhone: event.driverPhone,
+      autoNumber: event.autoNumber,
+      driverRating: event.driverRating,
+      driverUpiId: event.driverUpiId ?? target.driverUpiId,
+      status: RideStatus.driverAccepted,
+      acceptedAt: event.acceptedAt.toUtc().toIso8601String(),
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Applies a backend-confirmed ride status event (`driverArriving`,
+  /// `driverArrived`, `rideStarted`, `rideCompleted`) after verifying driver ID.
+  bool applyAuthoritativeLifecycleEvent({
+    required String rideId,
+    required String driverId,
+    required RideStatus nextStatus,
+    double? finalFare,
+    PaymentStatus? paymentStatus,
+    DateTime? eventTimestamp,
+  }) {
+    final target = getRideById(rideId);
+    if (target == null) return false;
+    if (!RideLifecycleRules.isValidTransition(target.status, nextStatus)) {
+      return false;
+    }
+    if (target.driverId != null && target.driverId != driverId) {
+      return false;
+    }
+
+    final updated = target.copyWith(
+      status: nextStatus,
+      finalFare: finalFare ?? target.finalFare,
+      paymentStatus: paymentStatus ?? target.paymentStatus,
+      completedAt: nextStatus == RideStatus.rideCompleted
+          ? (eventTimestamp ?? DateTime.now().toUtc()).toUtc().toIso8601String()
+          : target.completedAt,
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Applies a backend-authoritative cancellation event without double-cancelling.
+  bool applyAuthoritativeCancellation(RideCancelledEvent event) {
+    final target = getRideById(event.rideId);
+    if (target == null) return false;
+    if (!RideLifecycleRules.canCancelStatus(target.status)) {
+      return false;
+    }
+
+    final updated = target.copyWith(
+      status: RideStatus.cancelled,
+      previousStatusBeforeCancel: target.status,
+      cancelReason: event.note != null && event.note!.isNotEmpty
+          ? '${event.reason} (${event.note})'
+          : event.reason,
+      cancellationReasonCode: event.reasonCode,
+      cancellationReason: event.reason,
+      cancellationNote: event.note,
+      cancelledByUserId: event.cancelledByUserId,
+      cancelledByRole: event.cancelledByRole,
+      cancelledAt: event.cancelledAt.toUtc().toIso8601String(),
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Applies an authoritative ride snapshot received after real-time reconnect.
+  bool applyAuthoritativeRideSync(RideModel? syncedRide) {
+    if (syncedRide == null) return false;
+    final existing = getRideById(syncedRide.id);
+    if (existing != null &&
+        (existing.status == RideStatus.rideCompleted ||
+            existing.status == RideStatus.cancelled) &&
+        syncedRide.status != existing.status) {
+      // Never let a stale sync regress a terminal local ride state.
+      return false;
+    }
+    _updateRide(syncedRide);
+    return true;
+  }
+
+  /// Sends a driver ride acceptance request via [RealtimeService.emitWithAck] and
+  /// waits for atomic backend confirmation before updating ride state.
+  ///
+  /// In [RepositoryDataSourceMode.api] without configured contracts, fails
+  /// explicitly rather than assuming acceptance locally.
+  Future<bool> requestDriverAcceptRideRemote(
+    String rideId,
+    DriverModel driver,
+  ) async {
+    final realtime = ref.read(realtimeServiceProvider);
+    final contract = ref.read(realtimeEventContractProvider);
+    final ack = await realtime.emitWithAck(
+      contract.driverAcceptRideCommandEvent,
+      {
+        'rideId': rideId,
+        'driverId': driver.id,
+        'requestedAt': DateTime.now().toUtc().toIso8601String(),
+      },
+    );
+
+    final accepted = ack['accepted'] == true || ack['confirmed'] == true;
+    if (!accepted) {
+      return false;
+    }
+
+    final target = getRideById(rideId);
+    if (target == null) return false;
+    if (!RideLifecycleRules.isValidTransition(
+      target.status,
+      RideStatus.driverAccepted,
+    )) {
+      return false;
+    }
+    final updated = target.copyWith(
+      driverId: driver.id,
+      driverName: driver.name,
+      driverPhone: driver.phone,
+      autoNumber: driver.autoNumber,
+      driverRating: driver.rating,
+      driverUpiId: driver.upiId,
+      status: RideStatus.driverAccepted,
+      acceptedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _updateRide(updated);
+    return true;
+  }
+
+  /// Active ride history within the 30-day retention window.
+  List<RideModel> getActiveHistoryRides({String? userId, UserRole? role, DateTime? now}) {
+    return _filterByHistoryWindow(
+      userId: userId,
+      role: role,
+      now: now,
+      activeWindow: true,
+    );
+  }
+
+  /// Archived ride history within days 31–90 total retention.
+  List<RideModel> getArchivedHistoryRides({String? userId, UserRole? role, DateTime? now}) {
+    return _filterByHistoryWindow(
+      userId: userId,
+      role: role,
+      now: now,
+      activeWindow: false,
+    );
+  }
+
+  List<RideModel> _filterByHistoryWindow({
+    String? userId,
+    UserRole? role,
+    DateTime? now,
+    required bool activeWindow,
+  }) {
+    final refNow = (now ?? DateTime.now()).toUtc();
+    return state.rides.where((r) {
+      if (userId != null && userId.isNotEmpty) {
+        final owns = role == UserRole.driver
+            ? r.driverId == userId
+            : r.customerId == userId;
+        if (!owns) return false;
+      }
+      final parsedCreated = DateTime.tryParse(r.createdAt);
+      if (parsedCreated == null) {
+        // Relative seed/session strings ("Just now", "Today", "Yesterday") belong in active 30-day history.
+        return activeWindow;
+      }
+      return activeWindow
+          ? RideLifecycleRules.isWithinActiveHistoryWindow(parsedCreated, now: refNow)
+          : RideLifecycleRules.isWithinArchivedHistoryWindow(parsedCreated, now: refNow);
+    }).toList();
+  }
+
+  /// Evaluates repeated/post-arrival cancellations by [userId] for Admin alert generation.
+  SuspiciousCancellationAssessment assessSuspiciousCancellations({
+    required String userId,
+    required UserRole role,
+  }) {
+    return RideLifecycleRules.assessCancellations(
+      rides: state.rides,
+      userId: userId,
+      role: role,
     );
   }
 }

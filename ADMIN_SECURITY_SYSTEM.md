@@ -49,5 +49,9 @@ Implemented in `admin-panel/src/pages/LoginPage.tsx`, `AuthContext.tsx`, and `ad
 2. **OTP Generation & Storage:** Generate cryptographically random 6-digit OTPs on the backend, store only a salted hash with a 5-minute TTL, and enforce max 3–5 retry attempts before invalidating the `challengeToken`.
 3. **SMS Gateway Integration:** Connect MSG91 / Twilio / AWS SNS on the backend only—never expose SMS API keys or secrets in `admin-panel/`.
 4. **Rate Limiting & Lockout:** Apply IP + account rate limits on `/login-step1`, `/verify-otp`, and `/resend-otp`.
-5. **Session & Audit Management:** Issue HTTP-only `Secure`, `SameSite=Strict` cookies or short-lived JWTs; store active sessions and login audit logs in MongoDB; implement `POST /api/admin/auth/logout-all`.
+5. **Session & Audit Management:** Issue HTTP-only `Secure`, `SameSite=Strict` cookies or short-lived Bearer JWTs; store active sessions and login audit logs in MongoDB; implement `POST /api/admin/auth/logout-all`.
+6. **Cookie-Based CSRF & Origin Protection (Required When HTTP-Only Cookies Are Used):**
+   - Set session cookies with `HttpOnly`, `Secure` (HTTPS), and `SameSite=Strict` (or `SameSite=Lax` if required across subdomains).
+   - Generate and validate cryptographically random per-session CSRF tokens on all state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) once the backend CSRF endpoint/cookie contract is active—never hardcode or simulate CSRF tokens in frontend code.
+   - Enforce strict `Origin` and `Referer` header validation on the backend for all Admin Portal requests.
 

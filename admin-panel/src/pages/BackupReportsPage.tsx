@@ -97,6 +97,10 @@ export const BackupReportsPage: React.FC = () => {
       setSchedule(sched);
       setAuditLogs(logs);
     } catch (err) {
+      setBackups([]);
+      setSchedule(null);
+      setAuditLogs([]);
+      setRestoreTarget(null);
       setBackupError(err instanceof Error ? err.message : 'Failed to load backup history');
     } finally {
       setLoadingBackups(false);

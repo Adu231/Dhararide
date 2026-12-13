@@ -20,6 +20,8 @@ export const SupportPage: React.FC = () => {
       const data = await adminService.getComplaints();
       setComplaints(data);
     } catch (err) {
+      setComplaints([]);
+      setSelected(null);
       setError(err instanceof Error ? err.message : 'Failed to load complaints');
     } finally {
       setLoading(false);
@@ -41,9 +43,14 @@ export const SupportPage: React.FC = () => {
   const handleSaveUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
-    await adminService.updateComplaint(selected.id, statusInput, notesInput.trim() || undefined);
-    setSelected(null);
-    await loadData();
+    try {
+      await adminService.updateComplaint(selected.id, statusInput, notesInput.trim() || undefined);
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setSelected(null);
+      setError(err instanceof Error ? err.message : 'Unable to update complaint');
+    }
   };
 
   return (

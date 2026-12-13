@@ -42,6 +42,7 @@ export interface UserModel {
   language: AppLanguage;
   profileImage?: string;
   isSuspended: boolean;
+  totalRides?: number;
   createdAt: string;
 }
 
@@ -143,6 +144,7 @@ export interface RideModel {
   createdAt: string;
   acceptedAt?: string;
   completedAt?: string;
+  arrivalCodeVerified?: boolean;
 }
 
 export interface ComplaintModel {

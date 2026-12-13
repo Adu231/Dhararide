@@ -80,6 +80,20 @@ class AppStrings {
   String get preview => isMr ? 'पहा' : 'Preview';
   String get uploaded => isMr ? 'अपलोड झाले' : 'Uploaded';
   String get requiredField => isMr ? '* आवश्यक' : '* Required';
+  String get docSelectedStatus => isMr ? 'निवडलेले' : 'Selected';
+  String get docUploadingStatus => isMr ? 'अपलोड होत आहे...' : 'Uploading...';
+  String get docAwaitingVerification =>
+      isMr ? 'पडताळणी प्रलंबित' : 'Awaiting Verification';
+  String get docLocalPreviewStaged =>
+      isMr ? 'पूर्वावलोकन तयार (डेव्ह)' : 'Preview Staged (Dev)';
+  String get docUploadFailedStatus => isMr ? 'अपलोड अयशस्वी' : 'Upload Failed';
+  String get docRetryAvailableStatus =>
+      isMr ? 'पुन्हा प्रयत्न करा' : 'Retry Available';
+  String get retryUpload => isMr ? 'पुन्हा अपलोड करा' : 'Retry Upload';
+  String get cancelUpload => isMr ? 'अपलोड रद्द करा' : 'Cancel';
+  String get kycBackendUnavailableError => isMr
+      ? 'KYC पडताळणी सेवा अद्याप सर्व्हरशी जोडलेली नाही.'
+      : 'KYC verification backend is not configured yet.';
   String get documentConsentTitle => isMr ? 'कागदपत्रे सादर करणे आणि पडताळणी संमती' : 'Document Submission & Verification Consent';
   String get documentConsentBody => isMr
       ? 'मी याद्वारे DharRide प्लॅटफॉर्मवर चालक ओळख पडताळणी, वाहन पडताळणी आणि सुरक्षिततेच्या कारणांसाठी माझ्याद्वारे दिलेली सर्व कागदपत्रे आणि माहिती स्वेच्छेने सादर करण्यास व शेअर करण्यास संमती देतो/देते.\n\nमी खात्री देतो/देते की माझ्याद्वारे सादर केलेली माहिती आणि कागदपत्रे अस्सल आणि अचूक आहेत. DharRide च्या गोपनीयता धोरणानुसार (Privacy Policy) त्यांच्या सुरक्षित प्रक्रिया आणि साठवणुकीस माझी संमती आहे.'
@@ -119,6 +133,33 @@ class AppStrings {
   String get otpRetryLimitExhaustedError => isMr
       ? 'OTP प्रयत्नांची कमाल मर्यादा संपली आहे. कृपया नवीन OTP मागवा.'
       : 'Maximum OTP attempts reached. Please resend a new OTP.';
+  String get sendingOtpToNotice =>
+      isMr ? 'या नंबरवर OTP पाठवत आहे' : 'Sending OTP to';
+  String get otpSendFailedError => isMr
+      ? 'OTP पाठवता आला नाही. कृपया पुन्हा प्रयत्न करा.'
+      : 'Unable to send OTP right now. Please try again.';
+  String get otpNetworkError => isMr
+      ? 'OTP पडताळणीदरम्यान नेटवर्क त्रुटी आली. कृपया इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.'
+      : 'Network error during OTP verification. Please check your connection and try again.';
+  String get otpVerificationUnavailableTitle =>
+      isMr ? 'पडताळणी सेवा उपलब्ध नाही' : 'Verification Service Unavailable';
+  String get otpVerificationUnavailableError => isMr
+      ? 'बॅकएंड SMS पडताळणी सेवा जोडली जात नाही तोपर्यंत नोंदणी OTP पडताळणी उपलब्ध नाही.'
+      : 'OTP verification is currently unavailable until the backend SMS verification service is connected.';
+  String get retrySendOtpText =>
+      isMr ? 'OTP पुन्हा पाठवण्याचा प्रयत्न करा' : 'Retry Sending OTP';
+  String get verifyPhoneBeforeSubmitError => isMr
+      ? 'कृपया सबमिट करण्यापूर्वी तुमचा मोबाईल नंबर OTP द्वारे सत्यापित करा.'
+      : 'Please verify your mobile number via OTP before submitting.';
+  String get enterFullNameOfficialError => isMr
+      ? 'कृपया अधिकृत कागदपत्रांनुसार तुमचे पूर्ण नाव प्रविष्ट करा.'
+      : 'Please enter your full name as per official documents.';
+  String get enterCompleteVehicleNumberError => isMr
+      ? 'कृपया संपूर्ण वाहन नोंदणी क्रमांक प्रविष्ट करा.'
+      : 'Please enter a complete vehicle registration number.';
+  String get verifyingOtpText =>
+      isMr ? 'पडताळणी सुरू आहे...' : 'Verifying...';
+  String get closeText => isMr ? 'बंद करा' : 'Close';
   String get changeMobileText => isMr ? 'नंबर बदला' : 'Change Number';
   String get completeCustomerProfile => isMr ? 'प्रोफाईल पूर्ण करा' : 'Complete Your Profile';
   String get completeProfileSubtitle => isMr ? 'प्रवास सुरू करण्यासाठी तुमचे नाव आणि भाषा निवडा' : 'Enter your name and language preference to start riding';

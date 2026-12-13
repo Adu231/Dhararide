@@ -13,6 +13,7 @@ import {
   Navigation,
   Send,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Star,
@@ -39,16 +40,29 @@ const navItems = [
 ];
 
 export const AdminLayout: React.FC = () => {
-  const { admin, isLiveBackend, logout } = useAuth();
+  const { admin, isLiveBackend, forbiddenNotice, clearForbiddenNotice, logout } = useAuth();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    adminService.getNotifications().then((list) => {
-      setUnreadCount(list.filter((n) => !n.isRead).length);
-    });
+    let active = true;
+    const controller = new AbortController();
+    adminService
+      .getNotifications(controller.signal)
+      .then((list) => {
+        if (active) {
+          setUnreadCount(list.filter((n) => !n.isRead).length);
+        }
+      })
+      .catch(() => {
+        if (active) setUnreadCount(0);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -213,6 +227,25 @@ export const AdminLayout: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
+          {forbiddenNotice && (
+            <div
+              role="alert"
+              className="mb-4 p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start justify-between gap-3 text-xs text-red-800 font-semibold"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{forbiddenNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearForbiddenNotice}
+                className="text-red-500 hover:text-red-800 shrink-0"
+                aria-label="Dismiss access denied notice"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

@@ -41,7 +41,22 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
 
   void _handleSubmit() {
     final name = _nameController.text.trim();
+    final cleanPhone = widget.verifiedPhone
+        .trim()
+        .replaceAll('+91', '')
+        .replaceAll(' ', '')
+        .replaceAll('-', '');
     final strings = ref.read(stringsProvider);
+
+    if (!RegExp(r'^\d{10}$').hasMatch(cleanPhone)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(strings.verifyPhoneBeforeSubmitError),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -61,7 +76,7 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
     final userRepo = ref.read(userRepositoryProvider.notifier);
     final newUser = userRepo.registerCustomer(
       name: name,
-      phone: widget.verifiedPhone,
+      phone: cleanPhone,
       language: _selectedLanguage,
     );
 

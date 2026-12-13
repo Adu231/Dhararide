@@ -26,6 +26,9 @@ export const CustomersPage: React.FC = () => {
       setCustomers(c);
       setRides(r);
     } catch (err) {
+      setCustomers([]);
+      setRides([]);
+      setSelectedCustomer(null);
       setError(err instanceof Error ? err.message : 'Failed to load customers');
     } finally {
       setLoading(false);
@@ -53,10 +56,15 @@ export const CustomersPage: React.FC = () => {
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const handleToggleSuspension = async (customer: UserModel) => {
-    await adminService.toggleCustomerSuspension(customer.id);
-    await loadData();
-    if (selectedCustomer?.id === customer.id) {
-      setSelectedCustomer({ ...customer, isSuspended: !customer.isSuspended });
+    try {
+      await adminService.toggleCustomerSuspension(customer.id);
+      await loadData();
+      if (selectedCustomer?.id === customer.id) {
+        setSelectedCustomer({ ...customer, isSuspended: !customer.isSuspended });
+      }
+    } catch (err) {
+      setSelectedCustomer(null);
+      setError(err instanceof Error ? err.message : 'Unable to update customer status');
     }
   };
 

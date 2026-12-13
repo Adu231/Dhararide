@@ -1046,7 +1046,20 @@ class _CustomerNotificationsScreenState
     switch (notification.type) {
       case NotificationType.newRideRequest:
         if (role == UserRole.driver) {
-          ref.read(rideRepositoryProvider.notifier).cancelActiveRide('Driver declined');
+          final driver = ref.read(currentDriverProvider);
+          final active = ref.read(rideRepositoryProvider).activeRide;
+          if (driver != null &&
+              active != null &&
+              active.id == notification.rideId &&
+              active.driverId == driver.id) {
+            ref.read(rideRepositoryProvider.notifier).cancelActiveRide(
+                  'Driver declined',
+                  userId: driver.id,
+                  role: UserRole.driver,
+                  userName: driver.name,
+                  userPhone: driver.phone,
+                );
+          }
           ref.read(notificationRepositoryProvider.notifier).clearNotification(notification.id);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

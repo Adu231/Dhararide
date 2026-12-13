@@ -57,6 +57,10 @@ export const DriversPage: React.FC = () => {
         setSelectedDriver(refreshed);
       }
     } catch (err) {
+      setDrivers([]);
+      setRides([]);
+      setSelectedDriver(null);
+      setPreviewDoc(null);
       setError(err instanceof Error ? err.message : 'Failed to load drivers');
     } finally {
       setLoading(false);
@@ -95,6 +99,8 @@ export const DriversPage: React.FC = () => {
     try {
       await adminService.approveDriver(driver.id);
       await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to approve driver');
     } finally {
       setActionLoading(false);
     }
@@ -109,6 +115,9 @@ export const DriversPage: React.FC = () => {
       setRejectModalDriver(null);
       setRejectReason('');
       await loadData();
+    } catch (err) {
+      setRejectModalDriver(null);
+      setError(err instanceof Error ? err.message : 'Unable to reject driver');
     } finally {
       setActionLoading(false);
     }
@@ -120,14 +129,21 @@ export const DriversPage: React.FC = () => {
       const shouldSuspend = !isDriverSuspended(driver);
       await adminService.setDriverSuspension(driver.id, shouldSuspend);
       await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update driver suspension');
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleOpenSecureDoc = async (driver: DriverModel, label: string, item: DriverDocumentItem) => {
-    const signedUrl = await adminService.getDriverDocumentUrl(driver.id, item.secureStorageKey);
-    setPreviewDoc({ label, url: signedUrl, fileName: item.fileName });
+    try {
+      const signedUrl = await adminService.getDriverDocumentUrl(driver.id, item.secureStorageKey);
+      setPreviewDoc({ label, url: signedUrl, fileName: item.fileName });
+    } catch (err) {
+      setPreviewDoc(null);
+      setError(err instanceof Error ? err.message : 'Access denied while loading document');
+    }
   };
 
   const driverRides = useMemo(() => {

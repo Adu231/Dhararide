@@ -20,6 +20,7 @@ class AuthSessionService {
   static const String _keyToken = 'dharride_auth_token';
   static const String _keyRefreshToken = 'dharride_refresh_token';
   static const String _keyExpiresAt = 'dharride_auth_expires_at';
+  static const String _keyRefreshExpiresAt = 'dharride_refresh_expires_at';
   static const String _keyUser = 'dharride_auth_user';
   static const String _keyTimestamp = 'dharride_auth_timestamp';
 
@@ -39,6 +40,7 @@ class AuthSessionService {
     required String accessToken,
     String? refreshToken,
     DateTime? expiresAt,
+    DateTime? refreshExpiresAt,
   }) async {
     if (!_isBindingReady) return;
     final cleanToken = accessToken.trim();
@@ -61,6 +63,15 @@ class AuthSessionService {
         );
       } else {
         await _storage.delete(key: _keyExpiresAt);
+      }
+
+      if (refreshExpiresAt != null) {
+        await _storage.write(
+          key: _keyRefreshExpiresAt,
+          value: refreshExpiresAt.toUtc().toIso8601String(),
+        );
+      } else {
+        await _storage.delete(key: _keyRefreshExpiresAt);
       }
 
       await _storage.write(
@@ -90,6 +101,7 @@ class AuthSessionService {
     required String token,
     String? refreshToken,
     DateTime? expiresAt,
+    DateTime? refreshExpiresAt,
   }) async {
     if (!_isBindingReady) return;
     final cleanToken = token.trim();
@@ -99,6 +111,7 @@ class AuthSessionService {
       accessToken: cleanToken,
       refreshToken: refreshToken,
       expiresAt: expiresAt,
+      refreshExpiresAt: refreshExpiresAt,
     );
     await saveUserProfile(user);
   }
@@ -189,13 +202,50 @@ class AuthSessionService {
     }
   }
 
-  /// Retrieve stored refresh token (usable when access token needs renewal via
-  /// future backend `/api/app/auth/refresh` before `/api/app/auth/me`).
+  /// Returns true if a stored refresh token expiry timestamp is invalid or in the past.
+  Future<bool> isRefreshTokenExpired({DateTime? now}) async {
+    if (!_isBindingReady) return true;
+    try {
+      final raw = await _storage.read(key: _keyRefreshExpiresAt);
+      if (raw == null || raw.trim().isEmpty) {
+        return false;
+      }
+      final parsed = DateTime.tryParse(raw.trim())?.toUtc();
+      if (parsed == null) {
+        return true;
+      }
+      final referenceNow = (now ?? DateTime.now()).toUtc();
+      return !parsed.isAfter(referenceNow);
+    } catch (e) {
+      debugPrint('AuthSessionService.isRefreshTokenExpired error: $e');
+      return true;
+    }
+  }
+
+  /// Returns true if a refresh token exists in storage whose expiry has passed.
+  Future<bool> hasExpiredRefreshToken({DateTime? now}) async {
+    if (!_isBindingReady) return false;
+    try {
+      final refreshToken = await _storage.read(key: _keyRefreshToken);
+      if (refreshToken == null || refreshToken.trim().isEmpty) {
+        return false;
+      }
+      return await isRefreshTokenExpired(now: now);
+    } catch (e) {
+      debugPrint('AuthSessionService.hasExpiredRefreshToken error: $e');
+      return false;
+    }
+  }
+
+  /// Retrieve stored refresh token (returns `null` if missing, empty, or expired).
   Future<String?> getStoredRefreshToken() async {
     if (!_isBindingReady) return null;
     try {
       final refreshToken = await _storage.read(key: _keyRefreshToken);
       if (refreshToken == null || refreshToken.trim().isEmpty) {
+        return null;
+      }
+      if (await isRefreshTokenExpired()) {
         return null;
       }
       return refreshToken.trim();
@@ -238,6 +288,7 @@ class AuthSessionService {
       await _storage.delete(key: _keyToken);
       await _storage.delete(key: _keyRefreshToken);
       await _storage.delete(key: _keyExpiresAt);
+      await _storage.delete(key: _keyRefreshExpiresAt);
       await _storage.delete(key: _keyTimestamp);
     } catch (e) {
       debugPrint('AuthSessionService.clearAuthTokens error: $e');

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,7 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { isValidAdminUser, useAuth } from '../context/AuthContext';
 import { adminService, TwoFactorChallengeResponse } from '../services/adminService';
 
 export type LoginLanguage = 'en' | 'mr';
@@ -144,6 +144,10 @@ export interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
   const {
+    admin,
+    isCheckingSession,
+    sessionNotice,
+    clearSessionNotice,
     requestLoginChallenge,
     verifyLoginOtp,
     completeDevelopmentDemoLogin,
@@ -186,6 +190,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
     e.preventDefault();
     setError(null);
     setInfoMessage(null);
+    clearSessionNotice();
     if (!identifier.trim() || !password.trim()) {
       setError(t.missingStep1Error);
       return;
@@ -265,6 +270,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
   const handleDevDemoContinue = async () => {
     if (!isDemoAuthAllowed || loading) return;
     setError(null);
+    clearSessionNotice();
     setLoading(true);
     try {
       await completeDevelopmentDemoLogin(identifier);
@@ -275,6 +281,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
       setLoading(false);
     }
   };
+
+  if (!isCheckingSession && isValidAdminUser(admin)) {
+    return <Navigate to="/" replace />;
+  }
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -320,10 +330,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
           </div>
         )}
 
-        {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-[#2D1618] border border-red-200 dark:border-red-500/40 flex items-start gap-2 text-xs text-red-700 dark:text-[#FFB4AB] font-medium">
+        {(error || sessionNotice) && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-[#2D1618] border border-red-200 dark:border-red-500/40 flex items-start gap-2 text-xs text-red-700 dark:text-[#FFB4AB] font-medium"
+          >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span>{error || sessionNotice}</span>
           </div>
         )}
 

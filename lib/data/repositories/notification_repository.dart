@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/auth_token_refresher.dart';
 import '../demo/demo_data.dart';
 import '../models/enums.dart';
 import '../models/notification_model.dart';
 import '../models/notification_settings_model.dart';
+import 'api_repository_support.dart';
 
 class NotificationRepositoryState {
   final List<NotificationModel> notifications;
@@ -61,11 +64,21 @@ class NotificationRepositoryState {
 class NotificationRepositoryNotifier extends Notifier<NotificationRepositoryState> {
   @override
   NotificationRepositoryState build() {
+    final mode = ref.watch(repositoryDataSourceModeProvider);
+    if (mode == RepositoryDataSourceMode.api) {
+      return const NotificationRepositoryState(
+        notifications: [],
+        activeFilter: NotificationCategory.all,
+      );
+    }
     return const NotificationRepositoryState(
       notifications: DemoData.demoNotifications,
       activeFilter: NotificationCategory.all,
     );
   }
+
+  bool get _isMockMode =>
+      ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.mock;
 
   void setFilter(NotificationCategory filter) {
     state = state.copyWith(activeFilter: filter);
@@ -96,10 +109,54 @@ class NotificationRepositoryNotifier extends Notifier<NotificationRepositoryStat
   }
 
   void resetToMockData() {
+    if (!_isMockMode) {
+      state = state.copyWith(notifications: []);
+      return;
+    }
     state = state.copyWith(notifications: DemoData.demoNotifications);
   }
 
+  /// Fetches notifications via centralized [ApiClient] when backend contract is configured.
+  Future<List<NotificationModel>> fetchNotificationsRemote({
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+    bool isMarathi = false,
+  }) async {
+    setLoading(true);
+    final apiClient = ref.read(apiClientProvider);
+    try {
+      final fetched = await executeApiContractCall<List<NotificationModel>>(
+        apiClient: apiClient,
+        endpointPath: endpointPath,
+        call: (path) async {
+          final response = await apiClient.get<List<NotificationModel>>(
+            path,
+            authPolicy: ApiAuthPolicy.authenticated,
+            cancelToken: cancelToken,
+            decoder: (json) =>
+                decodeJsonModelList(json, NotificationModel.fromPushPayload),
+          );
+          return response.data ?? const [];
+        },
+      );
+      state = state.copyWith(
+        notifications: fetched,
+        isLoading: false,
+        clearError: true,
+        isOffline: false,
+      );
+      return fetched;
+    } catch (error) {
+      final mapped = mapApiErrorToRepositoryState(error, isMarathi: isMarathi);
+      setLoadError(mapped.message, isOffline: mapped.isOffline);
+      rethrow;
+    }
+  }
+
   void addNotification(NotificationModel item) {
+    final duplicateExists =
+        item.id.trim().isNotEmpty && state.notifications.any((n) => n.id == item.id);
+    if (duplicateExists) return;
     state = state.copyWith(notifications: [item, ...state.notifications]);
   }
 
@@ -149,6 +206,31 @@ class NotificationSettingsNotifier extends Notifier<NotificationSettingsModel> {
 
   void togglePromotionalAlerts(bool value) {
     state = state.copyWith(promotionalAlerts: value);
+  }
+
+  /// Synchronizes notification preferences with backend once contract is configured.
+  Future<NotificationSettingsModel> syncSettingsRemote({
+    String? endpointPath,
+    ApiCancelToken? cancelToken,
+  }) async {
+    final apiClient = ref.read(apiClientProvider);
+    return executeApiContractCall<NotificationSettingsModel>(
+      apiClient: apiClient,
+      endpointPath: endpointPath,
+      call: (path) async {
+        final response = await apiClient.put<NotificationSettingsModel>(
+          path,
+          body: state.toJson(),
+          authPolicy: ApiAuthPolicy.authenticated,
+          cancelToken: cancelToken,
+          decoder: (json) =>
+              decodeJsonModelObject(json, NotificationSettingsModel.fromJson),
+        );
+        final updated = response.data!;
+        state = updated;
+        return updated;
+      },
+    );
   }
 }
 

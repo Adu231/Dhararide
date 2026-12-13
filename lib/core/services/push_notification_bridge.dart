@@ -1,5 +1,6 @@
 import '../../data/models/enums.dart';
 import '../../data/models/notification_model.dart';
+import 'fcm_push_service.dart';
 
 /// Integration status for future Firebase Cloud Messaging (FCM) & Backend API.
 enum PushIntegrationStatus {
@@ -7,46 +8,73 @@ enum PushIntegrationStatus {
   connected,
 }
 
-/// Integration-ready bridge for future Firebase Cloud Messaging (FCM) and
-/// DharRide backend notification synchronization.
+/// Integration-ready bridge connecting legacy callers and future Firebase Cloud
+/// Messaging (FCM) + DharRide backend synchronization via [FcmPushService].
 ///
-/// Currently a frontend-only contract with no Firebase SDK or network calls.
+/// Never invents endpoints, never trusts raw payloads as auth, and never fakes
+/// push delivery when backend or Firebase SDK configuration is unavailable.
 class PushNotificationIntegrationBridge {
-  const PushNotificationIntegrationBridge();
+  final FcmPushService? fcmService;
 
-  PushIntegrationStatus get status => PushIntegrationStatus.pendingBackendAndFcm;
+  const PushNotificationIntegrationBridge({this.fcmService});
 
-  /// Future hook: register the device's FCM token against [userId] and [role]
-  /// (`POST /api/notifications/device-token`).
-  Future<void> registerDeviceToken({
+  PushIntegrationStatus get status {
+    final state = fcmService?.currentState;
+    if (state != null &&
+        state.status == FcmServiceStatus.ready &&
+        state.tokenSyncStatus == FcmTokenSyncStatus.registered) {
+      return PushIntegrationStatus.connected;
+    }
+    return PushIntegrationStatus.pendingBackendAndFcm;
+  }
+
+  /// Registers the device's FCM token against [userId] and [role] when
+  /// [fcmService] and backend configuration are active.
+  Future<bool> registerDeviceToken({
     required String fcmToken,
     required String userId,
     required UserRole role,
   }) async {
-    // Pending backend + FCM integration.
+    if (fcmService == null) return false;
+    return fcmService!.registerDeviceToken(
+      token: fcmToken,
+      userId: userId,
+      role: role,
+    );
   }
 
-  /// Converts an incoming push payload into [NotificationModel] and verifies
-  /// role eligibility before displaying via [LocalNotificationService].
+  /// Validates and converts an incoming push payload into [NotificationModel] and
+  /// checks role/user eligibility before local display or storage.
   NotificationModel? parseForUser({
     required Map<String, dynamic> payload,
     required UserRole currentRole,
     String? currentUserId,
   }) {
-    final model = NotificationModel.fromPushPayload(payload);
+    final validation = FcmPayloadValidator.validate(
+      FcmRemoteMessage(
+        messageId: (payload['id'] as String?) ?? (payload['messageId'] as String?),
+        title: (payload['title'] as String?) ?? (payload['titleEn'] as String?),
+        body: (payload['message'] as String?) ?? (payload['bodyEn'] as String?),
+        data: payload,
+      ),
+      activeRole: currentRole,
+    );
+    if (!validation.isValid || validation.notification == null) {
+      return null;
+    }
+    final model = validation.notification!;
     if (!model.isTargetedForUser(role: currentRole, userId: currentUserId)) {
       return null;
     }
     return model;
   }
 
-  /// Future hook: synchronize read/unread status with backend
-  /// (`PATCH /api/notifications/:id/read`).
+  /// Future hook: synchronize read/unread status with backend when contract ships.
   Future<void> syncReadStatus({
     required String notificationId,
     required bool isRead,
   }) async {
-    // Pending backend integration.
+    // Pending finalized backend read-status endpoint contract.
   }
 }
 

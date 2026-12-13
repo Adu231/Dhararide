@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/brand/brand_config.dart';
+import '../../core/realtime/realtime_events.dart';
+import '../../core/realtime/realtime_service.dart';
 import '../../core/services/customer_driver_location_service.dart';
 import '../../core/services/local_notification_service.dart';
 import '../../core/services/routing_service.dart';
@@ -34,10 +37,44 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
   final RoutingService _routingService = const RoutingService();
   bool _isOpeningMaps = false;
   String? _promptedCompletedRideId;
+  StreamSubscription<RealtimeInboundEvent>? _realtimeEventSub;
 
   @override
   void initState() {
     super.initState();
+    _realtimeEventSub = ref.read(realtimeServiceProvider).events.listen((event) {
+      if (!mounted) return;
+      final repo = ref.read(rideRepositoryProvider.notifier);
+      if (event is DriverArrivalEvent) {
+        repo.applyAuthoritativeLifecycleEvent(
+          rideId: event.rideId,
+          driverId: event.driverId,
+          nextStatus: event.status,
+          eventTimestamp: event.timestamp,
+        );
+      } else if (event is RideStartedEvent) {
+        repo.applyAuthoritativeLifecycleEvent(
+          rideId: event.rideId,
+          driverId: event.driverId,
+          nextStatus: RideStatus.rideStarted,
+          eventTimestamp: event.startedAt,
+        );
+      } else if (event is RideCompletedEvent) {
+        repo.applyAuthoritativeLifecycleEvent(
+          rideId: event.rideId,
+          driverId: event.driverId,
+          nextStatus: RideStatus.rideCompleted,
+          finalFare: event.finalFare,
+          paymentStatus: event.paymentStatus,
+          eventTimestamp: event.completedAt,
+        );
+      } else if (event is RideCancelledEvent) {
+        repo.applyAuthoritativeCancellation(event);
+      } else if (event is RideStateSyncEvent) {
+        repo.applyAuthoritativeRideSync(event.ride);
+      }
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final user = ref.read(currentUserProvider);
@@ -49,6 +86,12 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
               : ref
                   .read(rideRepositoryProvider.notifier)
                   .getActiveRideForCustomer(user.id));
+      if (ride != null) {
+        ref.read(customerLiveTrackingProvider.notifier).bindToRide(
+              rideId: ride.id,
+              driverId: ride.driverId,
+            );
+      }
       if (ride != null &&
           ride.status == RideStatus.driverAccepted &&
           LocalNotificationService().markRideAcceptedOverlayShown(ride.id)) {
@@ -84,6 +127,12 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
         );
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _realtimeEventSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _makePhoneCall(String phone) async {
@@ -397,6 +446,91 @@ class _ActiveRideCustomerScreenState extends ConsumerState<ActiveRideCustomerScr
             // 2. Lifecycle Visual Stepper
             _buildLifecycleStepper(activeRide.status, isMr),
             const SizedBox(height: 16),
+
+            // 2b. 2-Minute Pickup Verification Code Card (when driver arrived)
+            if (activeRide.status == RideStatus.driverArrived &&
+                activeRide.arrivalVerificationCode != null &&
+                !activeRide.arrivalCodeVerified) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: context.isDarkMode
+                      ? context.amberSurfaceAdaptive
+                      : BrandConfig.accentYellowLight,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: BrandConfig.accentYellow,
+                    width: 1.5,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: BrandConfig.accentYellow,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.verified_user_outlined,
+                        color: BrandConfig.textPrimaryBlack,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isMr
+                                ? 'प्रवास सुरू करण्यासाठी २-मिनिटांचा कोड'
+                                : '2-Minute Ride Start Verification Code',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: context.textPrimaryAdaptive,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isMr
+                                ? 'ऑटोमध्ये बसताना चालकाला हा कोड सांगा.'
+                                : 'Share this code with your driver before starting the trip.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: context.textSecondaryAdaptive,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.surfaceAdaptive,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: BrandConfig.accentYellowDark),
+                      ),
+                      child: Text(
+                        activeRide.arrivalVerificationCode!,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3,
+                          color: context.textPrimaryAdaptive,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             // 3. Driver Profile Card (when driver is assigned)
             if (isDriverAssigned) ...[

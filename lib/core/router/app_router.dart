@@ -76,10 +76,26 @@ CustomTransitionPage<void> _buildFadeSlidePage(
   );
 }
 
+class _SessionExpiryRefreshListenable extends ChangeNotifier {
+  void triggerRefresh() => notifyListeners();
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final expiryListenable = _SessionExpiryRefreshListenable();
+  ref.onDispose(expiryListenable.dispose);
+
+  ref.listen(currentUserProvider, (previous, next) {
+    // Only force a router re-evaluation when an active session transitions to
+    // unauthenticated (logout or token expiration), avoiding mid-login redirects.
+    if (previous != null && next == null) {
+      expiryListenable.triggerRefresh();
+    }
+  });
+
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
+    refreshListenable: expiryListenable,
     redirect: (context, state) {
       final user = ref.read(currentUserProvider);
       final loc = state.uri.path;
