@@ -26,6 +26,8 @@ export interface RideLocationPoint {
   longitude: number;
 }
 
+export type ReviewModerationStatus = 'visible' | 'flagged' | 'hidden';
+
 export interface RideRecord {
   id: string;
   rideCode: string;
@@ -69,6 +71,13 @@ export interface RideRecord {
   arrivedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  ratingGiven?: number;
+  ratingComment?: string;
+  ratingCreatedAt?: string;
+  reviewModerationStatus?: ReviewModerationStatus;
+  reviewModerationNote?: string;
+  reviewModeratedAt?: string;
+  reviewModeratedBy?: string;
   archiveAfter: string;
   expiresAt: string;
   createdAt: string;

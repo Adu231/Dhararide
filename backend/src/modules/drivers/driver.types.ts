@@ -123,7 +123,8 @@ export type KycAuditAction =
   | 'admin_viewed_document'
   | 'kyc_approved'
   | 'kyc_rejected'
-  | 'driver_suspended';
+  | 'driver_suspended'
+  | 'driver_reactivated';
 
 export interface KycAuditLogRecord {
   id: string;
@@ -147,6 +148,16 @@ export interface AdminDocumentMetaSummary {
   uploadedAt: string;
 }
 
+export interface AdminPanelDocumentItem {
+  type: string;
+  fileName: string;
+  fileSizeBytes: number;
+  uploadedAt: string;
+  isMasked: boolean;
+  secureStorageKey: string;
+  mimeType: string;
+}
+
 export interface AdminDriverDto extends DriverPublicDto {
   documents: {
     aadhaarFront?: AdminDocumentMetaSummary;
@@ -155,6 +166,20 @@ export interface AdminDriverDto extends DriverPublicDto {
     drivingLicenceBack?: AdminDocumentMetaSummary;
     rcBook?: AdminDocumentMetaSummary;
     driverPhoto?: AdminDocumentMetaSummary;
+    documentConsentGiven: boolean;
+    consentTimestamp?: string;
+    submittedAt?: string;
+  };
+}
+
+export interface AdminPanelDriverDto extends DriverPublicDto {
+  documents: {
+    aadhaarFront?: AdminPanelDocumentItem;
+    aadhaarBack?: AdminPanelDocumentItem;
+    drivingLicenceFront?: AdminPanelDocumentItem;
+    drivingLicenceBack?: AdminPanelDocumentItem;
+    rcBook?: AdminPanelDocumentItem;
+    driverPhoto?: AdminPanelDocumentItem;
     documentConsentGiven: boolean;
     consentTimestamp?: string;
     submittedAt?: string;

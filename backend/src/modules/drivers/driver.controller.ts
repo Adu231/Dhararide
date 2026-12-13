@@ -362,5 +362,32 @@ export class DriverController {
       next(error);
     }
   };
+
+  public readonly adminReactivateDriver = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const driverId = req.params.driverId?.trim() ?? '';
+      const body = (req.body ?? {}) as { reason?: string };
+      const driver = await this.driverService.reactivateDriverByAdmin({
+        adminAuth: req.auth,
+        driverId,
+        reason: body.reason,
+        requestId: req.requestId,
+      });
+      res.status(200).json({
+        success: true,
+        driver,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 

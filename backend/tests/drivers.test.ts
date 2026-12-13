@@ -526,6 +526,46 @@ class InMemoryDriverRepo implements DriverRepository {
     return d;
   }
 
+  public async reactivateDriver(params: {
+    driverId: string;
+    adminUserId: string;
+    reason?: string;
+    requestId?: string;
+  }) {
+    const d = this.drivers.get(params.driverId);
+    if (!d) throw new AppError('Driver not found.', 404, 'DRIVER_NOT_FOUND');
+    if (!d.isSuspended && d.verificationStatus !== 'suspended') {
+      throw new AppError('Invalid transition.', 409, 'INVALID_STATUS_TRANSITION');
+    }
+    const lastDecision = this.audits.find(
+      (a) =>
+        a.driverId === d.id &&
+        (a.action === 'kyc_approved' || a.action === 'kyc_rejected'),
+    );
+    const restored: DriverVerificationStatus =
+      lastDecision?.action === 'kyc_approved'
+        ? 'approved'
+        : lastDecision?.action === 'kyc_rejected'
+          ? 'rejected'
+          : 'pending';
+    d.isSuspended = false;
+    d.verificationStatus = restored;
+    d.rejectionReason = undefined;
+    const user = this.authRepo.users.get(d.userId);
+    if (user) user.isSuspended = false;
+    await this.recordAuditLog({
+      driverId: d.id,
+      actorUserId: params.adminUserId,
+      actorRole: 'admin',
+      action: 'driver_reactivated',
+      previousStatus: 'suspended',
+      newStatus: restored,
+      reason: params.reason?.trim(),
+      requestId: params.requestId,
+    });
+    return d;
+  }
+
   public async recordAuditLog(input: {
     driverId: string;
     actorUserId: string;

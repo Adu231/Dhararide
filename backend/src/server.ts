@@ -9,6 +9,8 @@ import { RedisOtpStore } from './modules/auth/otpRedisStore';
 import { UnconfiguredSmsGatewayAdapter } from './modules/auth/smsGateway';
 import { createDriverModule } from './modules/drivers';
 import { MongooseDriverRepository } from './modules/drivers/driver.repository';
+import { createAdminPanelModule } from './modules/admin';
+import { MongooseAdminRepository } from './modules/admin/admin.repository';
 import { createRideModule } from './modules/rides';
 import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
 import { MongooseRideRepository } from './modules/rides/ride.repository';
@@ -88,6 +90,16 @@ async function bootstrap(): Promise<void> {
     realtimeNotifier,
   });
 
+  const adminModule = createAdminPanelModule({
+    adminRepo: new MongooseAdminRepository({
+      getProfileConnection: () => databaseManager.getProfileConnection(),
+      getRideConnection: () => databaseManager.getRideConnection(),
+    }),
+    driverService: driverModule.driverService,
+    authMiddleware: authModule.authMiddleware,
+    logger,
+  });
+
   const app = createApp({
     env,
     logger,
@@ -98,6 +110,7 @@ async function bootstrap(): Promise<void> {
     authModule,
     driverModule,
     rideModule,
+    adminModule,
   });
 
   const server = http.createServer(app);
@@ -138,6 +151,16 @@ async function bootstrap(): Promise<void> {
   });
 
   authModule.authService.setSessionInvalidatedHook(async ({ userId, sessionId, reason }) => {
+    if (sessionId) {
+      await socketServer.disconnectSession(sessionId, reason);
+      return;
+    }
+    if (userId) {
+      await socketServer.disconnectUser(userId, reason);
+    }
+  });
+
+  adminModule.adminService.setSessionRevokedHook(async ({ userId, sessionId, reason }) => {
     if (sessionId) {
       await socketServer.disconnectSession(sessionId, reason);
       return;

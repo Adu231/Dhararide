@@ -363,6 +363,10 @@ class MemoryDriverRepo implements DriverRepository {
     throw new Error('Unused in test');
   }
 
+  public async reactivateDriver(): Promise<DriverProfileRecord> {
+    throw new Error('Unused in test');
+  }
+
   public async recordAuditLog(_params: {
     driverId: string;
     actorUserId: string;

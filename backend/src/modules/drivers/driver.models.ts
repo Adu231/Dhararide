@@ -197,6 +197,7 @@ const kycAuditLogSchema = new Schema<KycAuditLogDoc>(
         'kyc_approved',
         'kyc_rejected',
         'driver_suspended',
+        'driver_reactivated',
       ],
       required: true,
     },

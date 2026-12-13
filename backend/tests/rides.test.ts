@@ -373,6 +373,10 @@ class Phase4DriverRepo implements DriverRepository {
     throw new Error('Unused');
   }
 
+  public async reactivateDriver(): Promise<DriverProfileRecord> {
+    throw new Error('Unused');
+  }
+
   public async recordAuditLog(_: {
     driverId: string;
     actorUserId: string;

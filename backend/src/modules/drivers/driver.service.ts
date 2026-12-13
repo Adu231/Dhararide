@@ -12,6 +12,8 @@ import {
   ALL_KYC_SLOTS,
   type AdminDocumentMetaSummary,
   type AdminDriverDto,
+  type AdminPanelDocumentItem,
+  type AdminPanelDriverDto,
   CORE_REQUIRED_KYC_SLOTS,
   type DriverAvailability,
   type DriverKycDocumentsRecord,
@@ -489,6 +491,68 @@ export class DriverService {
     };
   }
 
+  public async listDriversForAdminPanel(
+    status?: DriverVerificationStatus,
+  ): Promise<AdminPanelDriverDto[]> {
+    const drivers = await this.driverRepo.listDrivers(status);
+    const docsList = await Promise.all(
+      drivers.map((d) => this.driverRepo.findDocumentsByDriverId(d.id)),
+    );
+
+    const extFromMime = (mime: string): string => {
+      if (mime === 'image/png') return 'png';
+      if (mime === 'image/webp') return 'webp';
+      return 'jpg';
+    };
+
+    const toPanelItem = (
+      item?: StoredKycDocumentMeta,
+    ): AdminPanelDocumentItem | undefined => {
+      if (!item) return undefined;
+      const extType = toExternalDocumentType(item.slot);
+      return {
+        type: extType,
+        fileName: `${extType}.${extFromMime(item.mimeType)}`,
+        fileSizeBytes: item.fileSizeBytes,
+        uploadedAt: item.uploadedAt,
+        isMasked: item.isMasked,
+        // Keep internal R2 bucket object key private; backend resolves slot token cleanly.
+        secureStorageKey: extType,
+        mimeType: item.mimeType,
+      };
+    };
+
+    return drivers.map((driver, index) => {
+      const docs = docsList[index];
+      return {
+        ...toDriverPublicDto(driver),
+        documents: {
+          ...(docs?.aadhaarFront
+            ? { aadhaarFront: toPanelItem(docs.aadhaarFront) }
+            : {}),
+          ...(docs?.aadhaarBack
+            ? { aadhaarBack: toPanelItem(docs.aadhaarBack) }
+            : {}),
+          ...(docs?.drivingLicenceFront
+            ? { drivingLicenceFront: toPanelItem(docs.drivingLicenceFront) }
+            : {}),
+          ...(docs?.drivingLicenceBack
+            ? { drivingLicenceBack: toPanelItem(docs.drivingLicenceBack) }
+            : {}),
+          ...(docs?.rcBook ? { rcBook: toPanelItem(docs.rcBook) } : {}),
+          ...(docs?.driverPhoto
+            ? { driverPhoto: toPanelItem(docs.driverPhoto) }
+            : {}),
+          documentConsentGiven: docs?.documentConsentGiven ?? false,
+          ...(docs?.consentTimestamp
+            ? { consentTimestamp: docs.consentTimestamp }
+            : {}),
+          ...(docs?.submittedAt ? { submittedAt: docs.submittedAt } : {}),
+        },
+      };
+    });
+  }
+
   public async listDriversForAdmin(
     status?: DriverVerificationStatus,
   ): Promise<AdminDriverDto[]> {
@@ -587,6 +651,43 @@ export class DriverService {
     };
   }
 
+  public async getAdminSignedKycDocumentUrlByKey(params: {
+    adminAuth: AuthenticatedRequestContext;
+    driverId: string;
+    keyOrType: string;
+    requestId?: string;
+  }) {
+    const cleanKey = params.keyOrType.trim();
+    if (!cleanKey) {
+      throw new AppError(
+        'Document key or type query parameter is required.',
+        400,
+        'INVALID_DOCUMENT_TYPE',
+      );
+    }
+
+    const docs = await this.driverRepo.findDocumentsByDriverId(params.driverId);
+    if (docs) {
+      for (const slot of ALL_KYC_SLOTS) {
+        if (docs[slot]?.storageKey === cleanKey) {
+          return this.getAdminSignedKycDocumentUrl({
+            adminAuth: params.adminAuth,
+            driverId: params.driverId,
+            documentTypeRaw: slot,
+            requestId: params.requestId,
+          });
+        }
+      }
+    }
+
+    return this.getAdminSignedKycDocumentUrl({
+      adminAuth: params.adminAuth,
+      driverId: params.driverId,
+      documentTypeRaw: cleanKey,
+      requestId: params.requestId,
+    });
+  }
+
   public async approveDriverByAdmin(params: {
     adminAuth: AuthenticatedRequestContext;
     driverId: string;
@@ -668,6 +769,52 @@ export class DriverService {
       driverId: updated.id,
     });
 
+    return toDriverPublicDto(updated);
+  }
+
+  public async reactivateDriverByAdmin(params: {
+    adminAuth: AuthenticatedRequestContext;
+    driverId: string;
+    reason?: string;
+    requestId?: string;
+  }): Promise<DriverPublicDto> {
+    const updated = await this.driverRepo.reactivateDriver({
+      driverId: params.driverId,
+      adminUserId: params.adminAuth.userId,
+      reason: params.reason,
+      requestId: params.requestId,
+    });
+
+    this.logger.info('Admin reactivated Driver account', {
+      adminUserId: params.adminAuth.userId,
+      driverId: updated.id,
+      restoredStatus: updated.verificationStatus,
+    });
+
+    return toDriverPublicDto(updated);
+  }
+
+  public async updateDriverAvailabilityByAdmin(params: {
+    adminAuth: AuthenticatedRequestContext;
+    driverId: string;
+    availability: DriverAvailability;
+  }): Promise<DriverPublicDto> {
+    const updated = await this.driverRepo.updateAvailability(
+      params.driverId,
+      params.availability,
+    );
+    if (params.availability === 'offline' && this.onDriverUnavailable) {
+      await this.onDriverUnavailable({
+        driverId: updated.id,
+        userId: updated.userId,
+        reason: 'offline',
+      });
+    }
+    this.logger.info('Admin updated Driver availability', {
+      adminUserId: params.adminAuth.userId,
+      driverId: updated.id,
+      availability: updated.availability,
+    });
     return toDriverPublicDto(updated);
   }
 }

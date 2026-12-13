@@ -114,6 +114,12 @@ export function createAdminDriversRouter(
     controller.adminSuspendDriver,
   );
 
+  router.post(
+    '/:driverId/reactivate',
+    middleware.requireRecentStepUp,
+    controller.adminReactivateDriver,
+  );
+
   return router;
 }
 

@@ -75,6 +75,12 @@ export interface DriverRepository {
     reason: string;
     requestId?: string;
   }): Promise<DriverProfileRecord>;
+  reactivateDriver(params: {
+    driverId: string;
+    adminUserId: string;
+    reason?: string;
+    requestId?: string;
+  }): Promise<DriverProfileRecord>;
   recordAuditLog(input: {
     driverId: string;
     actorUserId: string;
@@ -707,6 +713,84 @@ export class MongooseDriverRepository implements DriverRepository {
       previousStatus: prevStatus,
       newStatus: 'suspended',
       reason: params.reason.trim(),
+      requestId: params.requestId,
+    });
+
+    return mapDriverDoc(updated);
+  }
+
+  public async reactivateDriver(params: {
+    driverId: string;
+    adminUserId: string;
+    reason?: string;
+    requestId?: string;
+  }): Promise<DriverProfileRecord> {
+    if (
+      !Types.ObjectId.isValid(params.driverId) ||
+      !Types.ObjectId.isValid(params.adminUserId)
+    ) {
+      throw new AppError('Invalid identifier.', 400, 'INVALID_DRIVER_ID');
+    }
+    const { DriverProfile, User, KycAuditLog } = this.getModels();
+    const existing = await DriverProfile.findById(params.driverId).exec();
+    if (!existing) {
+      throw new AppError('Driver not found.', 404, 'DRIVER_NOT_FOUND');
+    }
+    if (!existing.isSuspended && existing.verificationStatus !== 'suspended') {
+      throw new AppError(
+        'Only suspended Driver accounts can be reactivated.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    // Never elevate unapproved/rejected drivers on reactivation; inspect audit history.
+    const lastKycDecision = await KycAuditLog.findOne({
+      driverId: existing._id,
+      action: { $in: ['kyc_approved', 'kyc_rejected'] },
+    })
+      .sort({ createdAt: -1 })
+      .exec();
+    const restoredStatus: DriverVerificationStatus =
+      lastKycDecision?.action === 'kyc_approved'
+        ? 'approved'
+        : lastKycDecision?.action === 'kyc_rejected'
+          ? 'rejected'
+          : 'pending';
+
+    const updated = await DriverProfile.findOneAndUpdate(
+      { _id: existing._id },
+      {
+        $set: {
+          isSuspended: false,
+          verificationStatus: restoredStatus,
+          availability: 'offline',
+        },
+        $unset: { rejectionReason: 1 },
+      },
+      { new: true },
+    ).exec();
+
+    if (!updated) {
+      throw new AppError('Driver not found.', 404, 'DRIVER_NOT_FOUND');
+    }
+
+    await User.updateOne(
+      { _id: existing.userId },
+      {
+        $set: { isSuspended: false },
+        $unset: { suspensionReason: 1 },
+      },
+    ).exec();
+
+    await KycAuditLog.create({
+      driverId: updated._id,
+      actorUserId: new Types.ObjectId(params.adminUserId),
+      actorRole: 'admin',
+      action: 'driver_reactivated',
+      previousStatus: 'suspended',
+      newStatus: restoredStatus,
+      reason: params.reason?.trim() || 'Reactivated by Administrator',
       requestId: params.requestId,
     });
 

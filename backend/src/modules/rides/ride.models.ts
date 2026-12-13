@@ -5,6 +5,7 @@ import {
   type FareAgreementStatus,
   type PaymentMethod,
   type PaymentStatus,
+  type ReviewModerationStatus,
   type RideLocationPoint,
   type RideStatus,
 } from './ride.types';
@@ -52,6 +53,13 @@ export interface RideDocument {
   arrivedAt?: Date;
   startedAt?: Date;
   completedAt?: Date;
+  ratingGiven?: number;
+  ratingComment?: string;
+  ratingCreatedAt?: Date;
+  reviewModerationStatus?: ReviewModerationStatus;
+  reviewModerationNote?: string;
+  reviewModeratedAt?: Date;
+  reviewModeratedBy?: string;
   archiveAfter: Date;
   expiresAt: Date;
   createdAt: Date;
@@ -115,6 +123,8 @@ export interface AdminAlertDocument {
   cancellationsInWindow: number;
   windowHours: number;
   acknowledged: boolean;
+  acknowledgedAt?: Date;
+  acknowledgedByAdminId?: string;
   createdAt: Date;
 }
 
@@ -235,6 +245,17 @@ const rideSchema = new Schema<RideDocument>(
     arrivedAt: { type: Date, required: false },
     startedAt: { type: Date, required: false },
     completedAt: { type: Date, required: false },
+    ratingGiven: { type: Number, required: false, min: 1, max: 5 },
+    ratingComment: { type: String, required: false, maxlength: 1000 },
+    ratingCreatedAt: { type: Date, required: false },
+    reviewModerationStatus: {
+      type: String,
+      enum: ['visible', 'flagged', 'hidden'],
+      required: false,
+    },
+    reviewModerationNote: { type: String, required: false, maxlength: 500 },
+    reviewModeratedAt: { type: Date, required: false },
+    reviewModeratedBy: { type: String, required: false },
     archiveAfter: { type: Date, required: true },
     expiresAt: { type: Date, required: true },
   },
@@ -445,6 +466,8 @@ const adminAlertSchema = new Schema<AdminAlertDocument>(
     cancellationsInWindow: { type: Number, required: true },
     windowHours: { type: Number, required: true },
     acknowledged: { type: Boolean, required: true, default: false },
+    acknowledgedAt: { type: Date, required: false },
+    acknowledgedByAdminId: { type: String, required: false },
   },
   {
     collection: 'admin_alerts',
