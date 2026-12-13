@@ -41,6 +41,11 @@ export class AuthService {
   private readonly jwtService: JwtService;
   private readonly logger: Logger;
   private readonly policy: AuthPolicyConfig;
+  private onSessionInvalidated?: (params: {
+    userId?: string;
+    sessionId?: string;
+    reason: string;
+  }) => Promise<void> | void;
 
   constructor(options: {
     authRepo: AuthRepository;
@@ -49,6 +54,11 @@ export class AuthService {
     jwtService: JwtService;
     logger: Logger;
     policy: AuthPolicyConfig;
+    onSessionInvalidated?: (params: {
+      userId?: string;
+      sessionId?: string;
+      reason: string;
+    }) => Promise<void> | void;
   }) {
     this.authRepo = options.authRepo;
     this.otpStore = options.otpStore;
@@ -56,6 +66,17 @@ export class AuthService {
     this.jwtService = options.jwtService;
     this.logger = options.logger;
     this.policy = options.policy;
+    this.onSessionInvalidated = options.onSessionInvalidated;
+  }
+
+  public setSessionInvalidatedHook(
+    hook: (params: {
+      userId?: string;
+      sessionId?: string;
+      reason: string;
+    }) => Promise<void> | void,
+  ): void {
+    this.onSessionInvalidated = hook;
   }
 
   private requireOtpSecret(): string {
@@ -508,6 +529,11 @@ export class AuthService {
   }): Promise<void> {
     if (params.auth) {
       await this.authRepo.revokeSessionById(params.auth.sessionId, 'user_logout');
+      await this.onSessionInvalidated?.({
+        userId: params.auth.userId,
+        sessionId: params.auth.sessionId,
+        reason: 'user_logout',
+      });
       this.logger.info('User session logged out', {
         userId: params.auth.userId,
         sessionId: params.auth.sessionId,
@@ -519,6 +545,11 @@ export class AuthService {
       try {
         const payload = this.jwtService.verifyRefreshToken(params.refreshToken);
         await this.authRepo.revokeSessionById(payload.sid, 'user_logout');
+        await this.onSessionInvalidated?.({
+          userId: payload.sub,
+          sessionId: payload.sid,
+          reason: 'user_logout',
+        });
       } catch {
         // Logout idempotently succeeds even if the client token was already invalid/expired.
       }
@@ -527,6 +558,10 @@ export class AuthService {
 
   public async logoutAll(userId: string): Promise<void> {
     await this.authRepo.revokeAllUserSessions(userId, 'logout_all_devices');
+    await this.onSessionInvalidated?.({
+      userId,
+      reason: 'logout_all_devices',
+    });
     this.logger.info('All active sessions revoked for user', { userId });
   }
 
@@ -712,12 +747,29 @@ export class AuthService {
     };
 
     await this.otpStore.saveOtpRecord(updatedRecord, this.policy.otpTtlSeconds);
-    await this.smsGateway.sendOtp({
-      phone: admin.phone,
-      otp,
-      purpose: payload.purpose,
-      ttlSeconds: this.policy.otpTtlSeconds,
-    });
+    try {
+      const dispatch = await this.smsGateway.sendOtp({
+        phone: admin.phone,
+        otp,
+        purpose: payload.purpose,
+        ttlSeconds: this.policy.otpTtlSeconds,
+      });
+      if (!dispatch.accepted) {
+        throw new AppError(
+          'Unable to deliver Admin 2FA OTP via SMS gateway.',
+          503,
+          'SERVICE_UNAVAILABLE',
+        );
+      }
+    } catch (error) {
+      const remainingSeconds = Math.ceil((existing.expiresAtMs - now) / 1000);
+      if (remainingSeconds > 0) {
+        await this.otpStore.saveOtpRecord(existing, remainingSeconds);
+      } else {
+        await this.otpStore.deleteOtpRecord(payload.purpose, payload.cid);
+      }
+      throw error;
+    }
 
     return {
       maskedPhone: maskPhoneNumber(admin.phone),

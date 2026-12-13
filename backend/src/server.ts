@@ -122,6 +122,31 @@ async function bootstrap(): Promise<void> {
   });
   await socketServer.initialize();
 
+  driverModule.driverService.setDriverUnavailableHook(async ({ driverId, userId, reason }) => {
+    try {
+      await rideRedisStore.setDriverOffline(driverId);
+    } catch (error) {
+      logger.warn('Failed to clear driver Redis presence during availability/suspension update', {
+        driverId,
+        reason,
+        error: error instanceof Error ? sanitizeLogString(error.message) : 'Redis cleanup error',
+      });
+    }
+    if (reason === 'suspended') {
+      await socketServer.disconnectUser(userId, 'ACCOUNT_SUSPENDED');
+    }
+  });
+
+  authModule.authService.setSessionInvalidatedHook(async ({ userId, sessionId, reason }) => {
+    if (sessionId) {
+      await socketServer.disconnectSession(sessionId, reason);
+      return;
+    }
+    if (userId) {
+      await socketServer.disconnectUser(userId, reason);
+    }
+  });
+
   const rideWorkers = new RideBackgroundWorkers({
     rideService: rideModule.rideService,
     logger,

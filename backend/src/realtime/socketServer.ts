@@ -828,6 +828,28 @@ export class DharRideSocketServer {
     }
   }
 
+  public async disconnectUser(userId: string, reason = 'session_revoked'): Promise<void> {
+    const sockets = await this.io.in(SocketRoomNames.user(userId)).fetchSockets();
+    for (const s of sockets) {
+      s.emit('auth:session_revoked', { reason });
+      s.disconnect(true);
+    }
+  }
+
+  public async disconnectSession(
+    sessionId: string,
+    reason = 'session_revoked',
+  ): Promise<void> {
+    const sockets = await this.io.fetchSockets();
+    for (const s of sockets) {
+      const socketData = s.data as { auth?: { sessionId?: string } };
+      if (socketData.auth?.sessionId === sessionId) {
+        s.emit('auth:session_revoked', { reason });
+        s.disconnect(true);
+      }
+    }
+  }
+
   public async close(): Promise<void> {
     this.notifier.bindServer(null);
     await new Promise<void>((resolve) => {

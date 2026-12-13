@@ -7,6 +7,8 @@ import { io as createSocketClient, type Socket as ClientSocket } from 'socket.io
 import { type EnvConfig, parseEnvConfig } from '../src/config/env';
 import { createLogger } from '../src/logs/logger';
 import { createAuthMiddleware } from '../src/middleware/authMiddleware';
+import { AuthService } from '../src/modules/auth/auth.service';
+import { hashPassword } from '../src/modules/auth/cryptoService';
 import {
   type AuthRepository,
   type CreateSessionInput,
@@ -552,6 +554,26 @@ class MemoryRideRepo implements RideRepository {
     return null;
   }
 
+  public async findBusyDriverUserIds(driverUserIds: string[]) {
+    const targets = new Set(driverUserIds);
+    const busy = new Set<string>();
+    for (const r of this.rides.values()) {
+      if (
+        r.driverUserId &&
+        targets.has(r.driverUserId) &&
+        [
+          'driver_assigned',
+          'driver_arriving',
+          'driver_arrived',
+          'in_progress',
+        ].includes(r.status)
+      ) {
+        busy.add(r.driverUserId);
+      }
+    }
+    return Array.from(busy);
+  }
+
   public async listRidesForParticipant() {
     return [];
   }
@@ -704,7 +726,7 @@ class MemoryRideRepo implements RideRepository {
     r.driverUpiId = params.driver.upiId;
     r.agreedFare = params.agreedFare;
     r.finalFare = params.agreedFare;
-    r.fareAgreementStatus = 'agreed';
+    r.fareAgreementStatus = 'mutually_agreed';
     r.acceptedAt = params.acceptedAt.toISOString();
     r.activeBatchId = undefined;
     return { ...r };
@@ -2090,6 +2112,311 @@ test('Background workers advance expired 15s batches automatically, retry comple
     workersB.start();
     await workersA.stop();
     await workersB.stop();
+  } finally {
+    await h.closeAll(clients);
+  }
+});
+
+test('Phase 5.1 Audit: single active ride per Driver, Redis offline cleanup, immediate socket revocation, and resendAdminLoginOtp safety', async () => {
+  const h = await createPhase5Harness();
+  const clients: ClientSocket[] = [];
+
+  try {
+    // 1. Trust proxy defaults
+    const prodEnv = parseEnvConfig(
+      {
+        NODE_ENV: 'production',
+        PROFILE_MONGODB_URI: 'mongodb+srv://u:p@cluster.mongodb.net/p',
+        RIDE_MONGODB_URI: 'mongodb+srv://u:p@cluster.mongodb.net/r',
+        UPSTASH_REDIS_REST_URL: 'https://dhar.upstash.io',
+        UPSTASH_REDIS_REST_TOKEN: 'tok_123456',
+        CORS_ALLOWED_ORIGINS: 'https://admin.dharride.in',
+        JWT_ACCESS_SECRET: 'a_secret_key_that_is_over_32_characters_long_1',
+        JWT_REFRESH_SECRET: 'b_secret_key_that_is_over_32_characters_long_2',
+        OTP_HASH_SECRET: 'c_secret_key_that_is_over_32_characters_long_3',
+      },
+      { requireInfrastructure: true },
+    );
+    assert.equal(prodEnv.trustProxyHops, 1);
+
+    // 2. Two customers + two drivers: Driver 1 accepts Ride 1 and must NOT receive or accept Ride 2
+    const c1 = await h.issueUserSocketToken({
+      userId: 'usr_c_audit_1',
+      role: 'customer',
+      name: 'Audit Cust 1',
+      phone: '9800090001',
+    });
+    const c2 = await h.issueUserSocketToken({
+      userId: 'usr_c_audit_2',
+      role: 'customer',
+      name: 'Audit Cust 2',
+      phone: '9800090002',
+    });
+    const d1Tok = await h.issueUserSocketToken({
+      userId: 'usr_d_audit_1',
+      role: 'driver',
+      name: 'Audit Driver 1',
+      phone: '9800090011',
+    });
+    const d2Tok = await h.issueUserSocketToken({
+      userId: 'usr_d_audit_2',
+      role: 'driver',
+      name: 'Audit Driver 2',
+      phone: '9800090012',
+    });
+
+    h.driverRepo.seedDriver({
+      id: 'drv_audit_1',
+      userId: 'usr_d_audit_1',
+      name: 'Audit Driver 1',
+      phone: '9800090011',
+      autoNumber: 'MH-25-AU-0001',
+      verificationStatus: 'approved',
+      availability: 'online',
+      isSuspended: false,
+      rating: 4.9,
+      totalRides: 0,
+      totalEarnings: 0,
+      createdAt: new Date().toISOString(),
+    });
+    h.driverRepo.seedDriver({
+      id: 'drv_audit_2',
+      userId: 'usr_d_audit_2',
+      name: 'Audit Driver 2',
+      phone: '9800090012',
+      autoNumber: 'MH-25-AU-0002',
+      verificationStatus: 'approved',
+      availability: 'online',
+      isSuspended: false,
+      rating: 4.9,
+      totalRides: 0,
+      totalEarnings: 0,
+      createdAt: new Date().toISOString(),
+    });
+
+    await h.rideRedisStore.updateDriverLocation({
+      driverId: 'drv_audit_1',
+      userId: 'usr_d_audit_1',
+      latitude: 18.185,
+      longitude: 76.041,
+    });
+    await h.rideRedisStore.updateDriverLocation({
+      driverId: 'drv_audit_2',
+      userId: 'usr_d_audit_2',
+      latitude: 18.1855,
+      longitude: 76.0415,
+    });
+
+    const d1Auth = {
+      userId: 'usr_d_audit_1',
+      role: 'driver' as const,
+      sessionId: d1Tok.sessionId,
+      familyId: 'f1',
+      amr: ['otp' as const],
+      user: {
+        id: 'usr_d_audit_1',
+        name: 'Audit Driver 1',
+        phone: '9800090011',
+        role: 'driver' as const,
+        language: 'en' as const,
+        isSuspended: false,
+        totalRides: 0,
+        createdAt: new Date().toISOString(),
+      },
+    };
+    const d2Auth = {
+      userId: 'usr_d_audit_2',
+      role: 'driver' as const,
+      sessionId: d2Tok.sessionId,
+      familyId: 'f2',
+      amr: ['otp' as const],
+      user: {
+        id: 'usr_d_audit_2',
+        name: 'Audit Driver 2',
+        phone: '9800090012',
+        role: 'driver' as const,
+        language: 'en' as const,
+        isSuspended: false,
+        totalRides: 0,
+        createdAt: new Date().toISOString(),
+      },
+    };
+
+    const ride1 = await h.rideService.createRide({
+      auth: {
+        userId: 'usr_c_audit_1',
+        role: 'customer',
+        sessionId: c1.sessionId,
+        familyId: 'fc1',
+        amr: ['otp'],
+        user: {
+          id: 'usr_c_audit_1',
+          name: 'Audit Cust 1',
+          phone: '9800090001',
+          role: 'customer',
+          language: 'en',
+          isSuspended: false,
+          totalRides: 0,
+          createdAt: new Date().toISOString(),
+        },
+      },
+      pickup: { placeName: 'Bus Stand', address: 'Dharashiv', latitude: 18.185, longitude: 76.041 },
+      destination: { placeName: 'Station', address: 'Dharashiv', latitude: 18.2, longitude: 76.05 },
+      passengerCount: 1,
+      paymentMethod: 'cash',
+      ipAddress: '127.0.0.1',
+    });
+
+    await h.rideService.acceptRide({
+      auth: d1Auth,
+      rideId: ride1.ride.id,
+    });
+
+    // Ride 2 created while Driver 1 is busy on Ride 1 -> batch excludes drv_audit_1
+    const ride2 = await h.rideService.createRide({
+      auth: {
+        userId: 'usr_c_audit_2',
+        role: 'customer',
+        sessionId: c2.sessionId,
+        familyId: 'fc2',
+        amr: ['otp'],
+        user: {
+          id: 'usr_c_audit_2',
+          name: 'Audit Cust 2',
+          phone: '9800090002',
+          role: 'customer',
+          language: 'en',
+          isSuspended: false,
+          totalRides: 0,
+          createdAt: new Date().toISOString(),
+        },
+      },
+      pickup: { placeName: 'Market', address: 'Dharashiv', latitude: 18.185, longitude: 76.041 },
+      destination: { placeName: 'Temple', address: 'Dharashiv', latitude: 18.195, longitude: 76.048 },
+      passengerCount: 1,
+      paymentMethod: 'cash',
+      ipAddress: '127.0.0.1',
+    });
+
+    const ride2Batch = await h.rideRepo.findActiveBatchForRide(ride2.ride.id);
+    assert.ok(ride2Batch);
+    assert.deepEqual(ride2Batch.driverIds, ['drv_audit_2']);
+
+    // Busy Driver 1 gets no pending offers and cannot accept Ride 2
+    const pendingForBusy = await h.rideService.getDriverPendingRequests({
+      auth: d1Auth,
+    });
+    assert.equal(pendingForBusy.requests.length, 0);
+
+    await assert.rejects(
+      () => h.rideService.acceptRide({ auth: d1Auth, rideId: ride2.ride.id }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 409 &&
+        err.code === 'DRIVER_ACTIVE_RIDE_EXISTS',
+    );
+
+    // Accept Ride 2 cleanly with idle Driver 2, then test offline cleanup + immediate socket revocation
+    await h.rideService.acceptRide({ auth: d2Auth, rideId: ride2.ride.id });
+
+    // Simulate server hook clearing Redis presence on offline toggle
+    await h.rideRedisStore.setDriverOffline('drv_audit_2');
+    assert.equal(await h.rideRedisStore.getDriverLocation('drv_audit_2'), null);
+
+    // 3. Session invalidation disconnects live socket immediately
+    const c1Socket = await h.connectClient(c1.accessToken);
+    clients.push(c1Socket);
+    const revokedEvtPromise = waitForEvent<{ reason: string }>(
+      c1Socket,
+      'auth:session_revoked',
+    );
+    const disconnectPromise = new Promise<void>((resolve) => {
+      c1Socket.once('disconnect', () => resolve());
+    });
+    await h.socketServer.disconnectUser('usr_c_audit_1', 'logout_all_devices');
+    assert.equal((await revokedEvtPromise).reason, 'logout_all_devices');
+    await disconnectPromise;
+
+    // 4. resendAdminLoginOtp checks SMS gateway failure & preserves challenge state safely
+    const adminPasswordHash = await hashPassword('AuditStrongPass@123');
+    const adminId = '507f1f77bcf86cd799439011';
+    const localAuthRepo = h.authRepo;
+    localAuthRepo.seedUser({
+      id: adminId,
+      name: 'Audit Admin',
+      phone: '9999900099',
+      email: 'audit-admin@dharride.in',
+      role: 'admin',
+      language: 'en',
+      isSuspended: false,
+      totalRides: 0,
+      passwordHash: adminPasswordHash,
+      knownDeviceHashes: [],
+      createdAt: new Date().toISOString(),
+    });
+    localAuthRepo.findAdminByIdentifier = async () =>
+      localAuthRepo.users.get(adminId) ?? null;
+
+    let failSmsNext = false;
+    const smsOtpCodes: string[] = [];
+    const auditRedis = new InMemoryRedis();
+    const auditAuthService = new AuthService({
+      authRepo: localAuthRepo,
+      otpStore: new RedisOtpStore({
+        getRedisClient: () => auditRedis,
+        logger: h.logger,
+      }),
+      smsGateway: {
+        isConfigured: true,
+        providerName: 'mock-test',
+        sendOtp: async (input) => {
+          if (failSmsNext) {
+            return { accepted: false };
+          }
+          smsOtpCodes.push(input.otp);
+          return { accepted: true };
+        },
+      },
+      jwtService: new (await import('../src/modules/auth/jwtService')).JwtService({
+        jwtAccessSecret: h.env.jwtAccessSecret,
+        jwtRefreshSecret: h.env.jwtRefreshSecret,
+        accessTokenTtlSeconds: h.env.accessTokenTtlSeconds,
+        refreshTokenTtlSeconds: h.env.refreshTokenTtlSeconds,
+      }),
+      logger: h.logger,
+      policy: {
+        otpHashSecret: h.env.otpHashSecret,
+        otpTtlSeconds: 120,
+        otpResendCooldownSeconds: 0,
+        otpMaxAttempts: 5,
+        refreshTokenTtlSeconds: 3600,
+        adminStepUpTtlSeconds: 900,
+      },
+    });
+
+    const step1 = await auditAuthService.requestAdminLoginChallenge({
+      identifier: 'audit-admin@dharride.in',
+      password: 'AuditStrongPass@123',
+      ipAddress: '127.0.0.1',
+    });
+    failSmsNext = true;
+    await assert.rejects(
+      () =>
+        auditAuthService.resendAdminLoginOtp({
+          challengeToken: step1.challengeToken,
+          ipAddress: '127.0.0.1',
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 503 &&
+        err.code === 'SERVICE_UNAVAILABLE',
+    );
+    // Original OTP from step1 was preserved cleanly and still verifies!
+    const verifyOk = await auditAuthService.verifyAdminLoginOtp({
+      challengeToken: step1.challengeToken,
+      otp: smsOtpCodes[0],
+    });
+    assert.equal(verifyOk.admin.id, adminId);
   } finally {
     await h.closeAll(clients);
   }

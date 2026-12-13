@@ -53,6 +53,7 @@ export interface RideRepository {
   ): Promise<RideRecord | null>;
   findActiveRideForCustomer(customerUserId: string): Promise<RideRecord | null>;
   findActiveRideForDriverUser(driverUserId: string): Promise<RideRecord | null>;
+  findBusyDriverUserIds(driverUserIds: string[]): Promise<string[]>;
   listRidesForParticipant(params: {
     userId: string;
     role: 'customer' | 'driver';
@@ -398,32 +399,44 @@ export class MongooseRideRepository implements RideRepository {
       .toString('hex')
       .toUpperCase()}`;
 
-    const doc = await Ride.create({
-      rideCode,
-      customerUserId: input.customerUserId,
-      customerName: input.customerName,
-      customerPhone: input.customerPhone,
-      pickup: input.pickup,
-      destination: input.destination,
-      distanceKm: input.distanceKm,
-      passengerCount: input.passengerCount,
-      suggestedFare: input.suggestedFare,
-      ...(input.customerProposedFare !== undefined
-        ? { customerProposedFare: input.customerProposedFare }
-        : {}),
-      fareAgreementStatus: 'pending',
-      paymentMethod: input.paymentMethod,
-      paymentStatus: 'pending',
-      status: 'searching',
-      activeBatchNumber: 0,
-      attemptedDriverIds: [],
-      ...(input.createIdempotencyKey
-        ? { createIdempotencyKey: input.createIdempotencyKey }
-        : {}),
-      arrivalCodeVerified: false,
-      archiveAfter,
-      expiresAt,
-    });
+    let doc: RideDocument;
+    try {
+      doc = await Ride.create({
+        rideCode,
+        customerUserId: input.customerUserId,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        pickup: input.pickup,
+        destination: input.destination,
+        distanceKm: input.distanceKm,
+        passengerCount: input.passengerCount,
+        suggestedFare: input.suggestedFare,
+        ...(input.customerProposedFare !== undefined
+          ? { customerProposedFare: input.customerProposedFare }
+          : {}),
+        fareAgreementStatus: 'pending',
+        paymentMethod: input.paymentMethod,
+        paymentStatus: 'pending',
+        status: 'searching',
+        activeBatchNumber: 0,
+        attemptedDriverIds: [],
+        ...(input.createIdempotencyKey
+          ? { createIdempotencyKey: input.createIdempotencyKey }
+          : {}),
+        arrivalCodeVerified: false,
+        archiveAfter,
+        expiresAt,
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new AppError(
+          'You already have an active ride in progress.',
+          409,
+          'ACTIVE_RIDE_EXISTS',
+        );
+      }
+      throw error;
+    }
 
     await RideLifecycleEvent.create({
       rideId: doc._id,
@@ -496,6 +509,20 @@ export class MongooseRideRepository implements RideRepository {
       status: { $in: [...ASSIGNED_ACTIVE_RIDE_STATUSES] },
     }).exec();
     return doc ? mapRideDoc(doc) : null;
+  }
+
+  public async findBusyDriverUserIds(
+    driverUserIds: string[],
+  ): Promise<string[]> {
+    if (driverUserIds.length === 0) {
+      return [];
+    }
+    const { Ride } = this.getModels();
+    const busyIds = await Ride.distinct('driverUserId', {
+      driverUserId: { $in: driverUserIds },
+      status: { $in: [...ASSIGNED_ACTIVE_RIDE_STATUSES] },
+    }).exec();
+    return busyIds.filter((id): id is string => typeof id === 'string');
   }
 
   public async listRidesForParticipant(params: {
@@ -780,7 +807,7 @@ export class MongooseRideRepository implements RideRepository {
         {
           _id: params.rideId,
           status: 'searching',
-          driverId: { $exists: false },
+          $or: [{ driverId: { $exists: false } }, { driverId: null }],
           activeBatchId: params.batchId,
         },
         {
@@ -808,6 +835,13 @@ export class MongooseRideRepository implements RideRepository {
         driverId: params.driver.driverId,
       }).exec();
       await restoreBatchIfUnused();
+      if (isDuplicateKeyError(error)) {
+        throw new AppError(
+          'Driver already has another active ride in progress.',
+          409,
+          'DRIVER_ACTIVE_RIDE_EXISTS',
+        );
+      }
       throw error;
     }
 

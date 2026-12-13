@@ -37,6 +37,12 @@ export interface DriverServiceConfig {
   signedUrlTtlSeconds: number;
 }
 
+export type DriverUnavailableHook = (params: {
+  driverId: string;
+  userId: string;
+  reason: 'offline' | 'suspended';
+}) => Promise<void> | void;
+
 export class DriverService {
   private readonly driverRepo: DriverRepository;
   private readonly authRepo: AuthRepository;
@@ -45,6 +51,7 @@ export class DriverService {
   private readonly jwtService: JwtService;
   private readonly logger: Logger;
   private readonly config: DriverServiceConfig;
+  private onDriverUnavailable?: DriverUnavailableHook;
 
   constructor(options: {
     driverRepo: DriverRepository;
@@ -54,6 +61,7 @@ export class DriverService {
     jwtService: JwtService;
     logger: Logger;
     config: DriverServiceConfig;
+    onDriverUnavailable?: DriverUnavailableHook;
   }) {
     this.driverRepo = options.driverRepo;
     this.authRepo = options.authRepo;
@@ -62,6 +70,11 @@ export class DriverService {
     this.jwtService = options.jwtService;
     this.logger = options.logger;
     this.config = options.config;
+    this.onDriverUnavailable = options.onDriverUnavailable;
+  }
+
+  public setDriverUnavailableHook(hook: DriverUnavailableHook): void {
+    this.onDriverUnavailable = hook;
   }
 
   private async enforceRateLimit(
@@ -222,6 +235,13 @@ export class DriverService {
       driver.id,
       params.availability,
     );
+    if (params.availability === 'offline' && this.onDriverUnavailable) {
+      await this.onDriverUnavailable({
+        driverId: updated.id,
+        userId: updated.userId,
+        reason: 'offline',
+      });
+    }
     return toDriverPublicDto(updated);
   }
 
@@ -634,6 +654,14 @@ export class DriverService {
       reason: params.reason,
       requestId: params.requestId,
     });
+
+    if (this.onDriverUnavailable) {
+      await this.onDriverUnavailable({
+        driverId: updated.id,
+        userId: updated.userId,
+        reason: 'suspended',
+      });
+    }
 
     this.logger.info('Admin suspended Driver account', {
       adminUserId: params.adminAuth.userId,

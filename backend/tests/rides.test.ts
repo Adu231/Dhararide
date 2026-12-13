@@ -506,6 +506,25 @@ class InMemoryRideRepo implements RideRepository {
     return null;
   }
 
+  public async findBusyDriverUserIds(
+    driverUserIds: string[],
+  ): Promise<string[]> {
+    const targetSet = new Set(driverUserIds);
+    const active = new Set([
+      'driver_assigned',
+      'driver_arriving',
+      'driver_arrived',
+      'in_progress',
+    ]);
+    const busy = new Set<string>();
+    for (const r of this.rides.values()) {
+      if (r.driverUserId && targetSet.has(r.driverUserId) && active.has(r.status)) {
+        busy.add(r.driverUserId);
+      }
+    }
+    return Array.from(busy);
+  }
+
   public async listRidesForParticipant(params: {
     userId: string;
     role: 'customer' | 'driver';

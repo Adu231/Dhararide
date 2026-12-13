@@ -149,11 +149,11 @@ const locationPointSchema = new Schema<RideLocationPoint>(
 const rideSchema = new Schema<RideDocument>(
   {
     rideCode: { type: String, required: true, unique: true },
-    customerUserId: { type: String, required: true, index: true },
+    customerUserId: { type: String, required: true },
     customerName: { type: String, required: true, trim: true },
     customerPhone: { type: String, required: true, trim: true },
     driverId: { type: String, required: false, index: true },
-    driverUserId: { type: String, required: false, index: true },
+    driverUserId: { type: String, required: false },
     driverName: { type: String, required: false },
     driverPhone: { type: String, required: false },
     autoNumber: { type: String, required: false },
@@ -250,6 +250,40 @@ rideSchema.index(
     unique: true,
     partialFilterExpression: {
       createIdempotencyKey: { $type: 'string' },
+    },
+  },
+);
+rideSchema.index(
+  { customerUserId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: {
+        $in: [
+          'searching',
+          'driver_assigned',
+          'driver_arriving',
+          'driver_arrived',
+          'in_progress',
+        ],
+      },
+    },
+  },
+);
+rideSchema.index(
+  { driverUserId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      driverUserId: { $type: 'string' },
+      status: {
+        $in: [
+          'driver_assigned',
+          'driver_arriving',
+          'driver_arrived',
+          'in_progress',
+        ],
+      },
     },
   },
 );

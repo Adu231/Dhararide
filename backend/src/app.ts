@@ -27,6 +27,9 @@ export function createApp(options: CreateAppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.trustProxyHops > 0) {
+    app.set('trust proxy', env.trustProxyHops);
+  }
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');

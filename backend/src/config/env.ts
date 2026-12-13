@@ -43,6 +43,7 @@ export interface EnvConfig {
   outboxRetryBaseDelayMs: number;
   outboxLockTtlMs: number;
   locationBroadcastIntervalMs: number;
+  trustProxyHops: number;
 }
 
 export interface ParseEnvOptions {
@@ -214,6 +215,7 @@ const envSchema = z.object({
     .min(1000)
     .max(60000)
     .default(30000),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -369,6 +371,8 @@ export function parseEnvConfig(
     outboxRetryBaseDelayMs: data.OUTBOX_RETRY_BASE_DELAY_MS,
     outboxLockTtlMs: data.OUTBOX_LOCK_TTL_MS,
     locationBroadcastIntervalMs: data.LOCATION_BROADCAST_INTERVAL_MS,
+    trustProxyHops:
+      data.TRUST_PROXY_HOPS ?? (data.NODE_ENV === 'production' ? 1 : 0),
   };
 }
 

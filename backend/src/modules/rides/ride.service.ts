@@ -289,8 +289,15 @@ export class RideService {
       await this.profileBridge.filterEligibleOnlineApprovedDrivers(
         filteredCandidateIds,
       );
+    const busyDriverUserIds = new Set(
+      await this.rideRepo.findBusyDriverUserIds(
+        eligibleProfiles.map((p) => p.userId),
+      ),
+    );
     const eligibleMap = new Map(
-      eligibleProfiles.map((p) => [p.driverId, p] as const),
+      eligibleProfiles
+        .filter((p) => !busyDriverUserIds.has(p.userId))
+        .map((p) => [p.driverId, p] as const),
     );
 
     // Preserve H3 geodesic proximity ordering while guaranteeing strictly approved,
@@ -661,6 +668,17 @@ export class RideService {
       driver.id,
     );
 
+    const existingActiveRide = await this.rideRepo.findActiveRideForDriverUser(
+      driver.userId,
+    );
+    if (existingActiveRide) {
+      return {
+        locationRefreshRecommended: freshness.locationRefreshRecommended,
+        locationStale: freshness.isStale,
+        requests: [],
+      };
+    }
+
     const offeredIds = await this.rideRedisStore.getActiveOfferRideIds(driver.id);
     if (offeredIds.length === 0) {
       return {
@@ -734,6 +752,17 @@ export class RideService {
         'Driver must be online to accept ride requests.',
         403,
         'DRIVER_OFFLINE',
+      );
+    }
+
+    const existingActiveRide = await this.rideRepo.findActiveRideForDriverUser(
+      driver.userId,
+    );
+    if (existingActiveRide && existingActiveRide.id !== params.rideId) {
+      throw new AppError(
+        'Complete or cancel your current active ride before accepting another ride.',
+        409,
+        'DRIVER_ACTIVE_RIDE_EXISTS',
       );
     }
 
