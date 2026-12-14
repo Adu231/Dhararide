@@ -162,6 +162,14 @@ export type PushNotificationType =
   | 'maintenance_alert'
   | 'custom';
 
+export interface AdminPushNotificationDeliverySummary {
+  totalRecipients: number;
+  totalDevicesTargeted: number;
+  successCount: number;
+  failureCount: number;
+  invalidTokensRemoved: number;
+}
+
 export interface AdminPushNotificationDto {
   id: string;
   title: string;
@@ -173,7 +181,17 @@ export interface AdminPushNotificationDto {
   scheduleMode: 'send_now' | 'schedule';
   scheduledFor?: string;
   createdAt: string;
-  status: 'draft' | 'scheduled' | 'published_preview';
+  status:
+    | 'draft'
+    | 'scheduled'
+    | 'sending'
+    | 'sent'
+    | 'partially_sent'
+    | 'failed'
+    | 'published_preview';
+  deliverySummary?: AdminPushNotificationDeliverySummary;
+  sentAt?: string;
+  lastError?: string;
 }
 
 export interface BackupRecordDto {

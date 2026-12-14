@@ -10,6 +10,8 @@ import {
 } from '../auth/cryptoService';
 import { type DriverService } from '../drivers/driver.service';
 import { type CreateAppNotificationInput } from '../app/mobileApp.types';
+import { type PushPreferenceKey } from '../notifications/push.types';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import { calculateServerFare } from './fareService';
 import { haversineDistanceKm } from './h3Spatial';
 import {
@@ -80,6 +82,7 @@ export class RideService {
   private readonly adminAlertNotifier: AdminAlertNotifier;
   private readonly realtimeNotifier: RealtimeRideNotifier;
   private readonly userNotificationRecorder?: UserNotificationRecorder;
+  private readonly pushService?: PushNotificationService;
   private readonly logger: Logger;
   private readonly otpHashSecret?: string;
   private readonly batchSize: number;
@@ -107,6 +110,7 @@ export class RideService {
     adminAlertNotifier: AdminAlertNotifier;
     realtimeNotifier?: RealtimeRideNotifier;
     userNotificationRecorder?: UserNotificationRecorder;
+    pushService?: PushNotificationService;
     logger: Logger;
     config: RideServiceConfig;
   }) {
@@ -118,6 +122,7 @@ export class RideService {
     this.realtimeNotifier =
       options.realtimeNotifier ?? new NoopRealtimeRideNotifier();
     this.userNotificationRecorder = options.userNotificationRecorder;
+    this.pushService = options.pushService;
     this.logger = options.logger;
     this.otpHashSecret = options.config.otpHashSecret;
     this.batchSize = options.config.batchSize ?? DISPATCH_BATCH_SIZE;
@@ -155,22 +160,71 @@ export class RideService {
 
   private async recordUserNotification(
     input: CreateAppNotificationInput,
+    options?: {
+      pushDedupKey?: string;
+      preferenceKey?: PushPreferenceKey;
+    },
   ): Promise<void> {
-    if (!this.userNotificationRecorder) {
-      return;
+    let persistedId: string | undefined;
+    if (this.userNotificationRecorder) {
+      try {
+        const res = await this.userNotificationRecorder(input);
+        if (
+          typeof res === 'object' &&
+          res !== null &&
+          'id' in res &&
+          typeof (res as { id?: unknown }).id === 'string'
+        ) {
+          persistedId = (res as { id: string }).id;
+        }
+      } catch (error) {
+        const reason =
+          error instanceof Error
+            ? sanitizeLogString(error.message)
+            : 'User notification persist error';
+        this.logger.warn('Non-fatal user notification persistence error', {
+          type: input.type,
+          userId: input.userId,
+          reason,
+        });
+      }
     }
-    try {
-      await this.userNotificationRecorder(input);
-    } catch (error) {
-      const reason =
-        error instanceof Error
-          ? sanitizeLogString(error.message)
-          : 'User notification persist error';
-      this.logger.warn('Non-fatal user notification persistence error', {
-        type: input.type,
-        userId: input.userId,
-        reason,
-      });
+
+    if (
+      this.pushService?.isFcmConfigured() &&
+      (input.targetRole === 'customer' || input.targetRole === 'driver')
+    ) {
+      const dedupKey =
+        options?.pushDedupKey ??
+        `${input.type}:${input.userId}:${input.rideId ?? persistedId ?? 'none'}`;
+      try {
+        await this.pushService.enqueueAndDispatchPush({
+          sourceType: 'ride_event',
+          sourceId: persistedId ?? dedupKey,
+          dedupKey,
+          targetUserId: input.userId,
+          targetRole: input.targetRole,
+          notificationType: input.type,
+          category: input.category,
+          preferenceKey: options?.preferenceKey ?? 'rideUpdates',
+          titleEn: input.titleEn,
+          titleMr: input.titleMr,
+          bodyEn: input.bodyEn,
+          bodyMr: input.bodyMr,
+          rideId: input.rideId,
+          deepLink: input.deepLink,
+        });
+      } catch (error) {
+        const reason =
+          error instanceof Error
+            ? sanitizeLogString(error.message)
+            : 'FCM dispatch error';
+        this.logger.warn('Non-fatal FCM push dispatch error', {
+          type: input.type,
+          userId: input.userId,
+          reason,
+        });
+      }
     }
   }
 
@@ -361,6 +415,23 @@ export class RideService {
           timestamp: new Date(this.nowProvider()).toISOString(),
         }),
       );
+      await this.recordUserNotification(
+        {
+          userId: updated.customerUserId,
+          targetRole: 'customer',
+          type: 'systemAlert',
+          category: 'rides',
+          titleEn: 'No Drivers Available Nearby',
+          titleMr: 'जवळपास कोणतेही चालक उपलब्ध नाहीत',
+          bodyEn: `No drivers could accept ride ${updated.rideCode} right now. Please try booking again.`,
+          bodyMr: `सध्या राइड ${updated.rideCode} साठी कोणताही चालक उपलब्ध नाही. कृपया पुन्हा प्रयत्न करा.`,
+          rideId: updated.id,
+        },
+        {
+          pushDedupKey: `ride_no_driver:${updated.id}`,
+          preferenceKey: 'rideUpdates',
+        },
+      );
       return { ride: updated, batch: null };
     }
 
@@ -412,6 +483,25 @@ export class RideService {
           nextBatchDispatched: batch.batchNumber > 1,
           timestamp: dispatchedAt.toISOString(),
         }),
+      ),
+      ...batch.driverUserIds.map((driverUid) =>
+        this.recordUserNotification(
+          {
+            userId: driverUid,
+            targetRole: 'driver',
+            type: 'rideBooked',
+            category: 'rides',
+            titleEn: 'New Ride Request Nearby!',
+            titleMr: 'जवळपास नवीन राइड विनंती!',
+            bodyEn: `Pickup: ${refreshedRide.pickup.placeName} → Drop: ${refreshedRide.destination.placeName} (₹${refreshedRide.suggestedFare}).`,
+            bodyMr: `पिकअप: ${refreshedRide.pickup.placeName} → ड्रॉप: ${refreshedRide.destination.placeName} (₹${refreshedRide.suggestedFare}).`,
+            rideId: refreshedRide.id,
+          },
+          {
+            pushDedupKey: `ride_req:${refreshedRide.id}:b${batch.batchNumber}:${driverUid}`,
+            preferenceKey: 'bookingAlerts',
+          },
+        ),
       ),
     ]);
 
@@ -948,17 +1038,23 @@ export class RideService {
             assignedRide.acceptedAt ?? new Date(this.nowProvider()).toISOString(),
         }),
       ),
-      this.recordUserNotification({
-        userId: assignedRide.customerUserId,
-        targetRole: 'customer',
-        type: 'driverAccepted',
-        category: 'rides',
-        titleEn: 'Driver Accepted Your Ride!',
-        titleMr: 'चालकाने तुमची राइड स्वीकारली!',
-        bodyEn: `${driver.name} (${driver.autoNumber}) is on the way to ${assignedRide.pickup.placeName}.`,
-        bodyMr: `${driver.name} (${driver.autoNumber}) ${assignedRide.pickup.placeName} येथे येत आहेत.`,
-        rideId: assignedRide.id,
-      }),
+      this.recordUserNotification(
+        {
+          userId: assignedRide.customerUserId,
+          targetRole: 'customer',
+          type: 'driverAccepted',
+          category: 'rides',
+          titleEn: 'Driver Accepted Your Ride!',
+          titleMr: 'चालकाने तुमची राइड स्वीकारली!',
+          bodyEn: `${driver.name} (${driver.autoNumber}) is on the way to ${assignedRide.pickup.placeName}.`,
+          bodyMr: `${driver.name} (${driver.autoNumber}) ${assignedRide.pickup.placeName} येथे येत आहेत.`,
+          rideId: assignedRide.id,
+        },
+        {
+          pushDedupKey: `ride_accepted:${assignedRide.id}`,
+          preferenceKey: 'rideUpdates',
+        },
+      ),
     ]);
 
     const view = toDriverRideView(assignedRide);
@@ -1097,17 +1193,23 @@ export class RideService {
         timestamp: updated.arrivedAt ?? new Date(nowMs).toISOString(),
       }),
     );
-    await this.recordUserNotification({
-      userId: updated.customerUserId,
-      targetRole: 'customer',
-      type: 'driverArrived',
-      category: 'rides',
-      titleEn: 'Driver Arrived at Pickup!',
-      titleMr: 'चालक पिकअप स्थानावर पोहोचले!',
-      bodyEn: `${updated.driverName ?? 'Your driver'} (${updated.autoNumber ?? ''}) has arrived. Share your arrival verification code to start the ride.`,
-      bodyMr: `${updated.driverName ?? 'तुमचे चालक'} पिकअप स्थानावर पोहोचले आहेत. राइड सुरू करण्यासाठी कोड शेअर करा.`,
-      rideId: updated.id,
-    });
+    await this.recordUserNotification(
+      {
+        userId: updated.customerUserId,
+        targetRole: 'customer',
+        type: 'driverArrived',
+        category: 'rides',
+        titleEn: 'Driver Arrived at Pickup!',
+        titleMr: 'चालक पिकअप स्थानावर पोहोचले!',
+        bodyEn: `${updated.driverName ?? 'Your driver'} (${updated.autoNumber ?? ''}) has arrived. Share your arrival verification code to start the ride.`,
+        bodyMr: `${updated.driverName ?? 'तुमचे चालक'} पिकअप स्थानावर पोहोचले आहेत. राइड सुरू करण्यासाठी कोड शेअर करा.`,
+        rideId: updated.id,
+      },
+      {
+        pushDedupKey: `ride_arrived:${updated.id}`,
+        preferenceKey: 'rideUpdates',
+      },
+    );
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -1272,6 +1374,23 @@ export class RideService {
           new Date(this.nowProvider()).toISOString(),
       }),
     );
+    await this.recordUserNotification(
+      {
+        userId: updated.customerUserId,
+        targetRole: 'customer',
+        type: 'systemAlert',
+        category: 'rides',
+        titleEn: 'Arrival Code Verified',
+        titleMr: 'आगमन कोड पडताळला गेला',
+        bodyEn: `Your driver verified the arrival code for ride ${updated.rideCode}.`,
+        bodyMr: `राइड ${updated.rideCode} साठी आगमन कोड पडताळला गेला आहे.`,
+        rideId: updated.id,
+      },
+      {
+        pushDedupKey: `ride_arrival_verified:${updated.id}`,
+        preferenceKey: 'rideUpdates',
+      },
+    );
     return toDriverRideView(updated);
   }
 
@@ -1335,17 +1454,23 @@ export class RideService {
     await this.safeNotify('ride_started', () =>
       this.realtimeNotifier.emitRideStarted({ ride: updated }),
     );
-    await this.recordUserNotification({
-      userId: updated.customerUserId,
-      targetRole: 'customer',
-      type: 'rideStarted',
-      category: 'rides',
-      titleEn: 'Your Ride Has Started',
-      titleMr: 'तुमची राइड सुरू झाली आहे',
-      bodyEn: `Heading to ${updated.destination.placeName}. Have a safe trip!`,
-      bodyMr: `${updated.destination.placeName} कडे प्रवास सुरू झाला आहे. सुरक्षित प्रवास!`,
-      rideId: updated.id,
-    });
+    await this.recordUserNotification(
+      {
+        userId: updated.customerUserId,
+        targetRole: 'customer',
+        type: 'rideStarted',
+        category: 'rides',
+        titleEn: 'Your Ride Has Started',
+        titleMr: 'तुमची राइड सुरू झाली आहे',
+        bodyEn: `Heading to ${updated.destination.placeName}. Have a safe trip!`,
+        bodyMr: `${updated.destination.placeName} कडे प्रवास सुरू झाला आहे. सुरक्षित प्रवास!`,
+        rideId: updated.id,
+      },
+      {
+        pushDedupKey: `ride_started:${updated.id}`,
+        preferenceKey: 'rideUpdates',
+      },
+    );
 
     const view = toDriverRideView(updated);
     if (params.idempotencyKey) {
@@ -1455,30 +1580,42 @@ export class RideService {
           this.realtimeNotifier.emitRideCompleted({ ride: completedRide }),
         );
         await Promise.all([
-          this.recordUserNotification({
-            userId: completedRide.customerUserId,
-            targetRole: 'customer',
-            type: 'rideCompleted',
-            category: 'rides',
-            titleEn: 'Ride Completed',
-            titleMr: 'राइड पूर्ण झाली',
-            bodyEn: `Your ride ${completedRide.rideCode} is complete. Agreed fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}. Please rate your driver!`,
-            bodyMr: `तुमची राइड ${completedRide.rideCode} पूर्ण झाली आहे. कृपया चालकाला रेटिंग द्या.`,
-            rideId: completedRide.id,
-          }),
+          this.recordUserNotification(
+            {
+              userId: completedRide.customerUserId,
+              targetRole: 'customer',
+              type: 'rideCompleted',
+              category: 'rides',
+              titleEn: 'Ride Completed',
+              titleMr: 'राइड पूर्ण झाली',
+              bodyEn: `Your ride ${completedRide.rideCode} is complete. Agreed fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}. Please rate your driver!`,
+              bodyMr: `तुमची राइड ${completedRide.rideCode} पूर्ण झाली आहे. कृपया चालकाला रेटिंग द्या.`,
+              rideId: completedRide.id,
+            },
+            {
+              pushDedupKey: `ride_completed:${completedRide.id}:customer`,
+              preferenceKey: 'rideUpdates',
+            },
+          ),
           ...(completedRide.driverUserId
             ? [
-                this.recordUserNotification({
-                  userId: completedRide.driverUserId,
-                  targetRole: 'driver',
-                  type: 'rideCompleted',
-                  category: 'rides',
-                  titleEn: 'Ride Completed',
-                  titleMr: 'राइड पूर्ण झाली',
-                  bodyEn: `Ride ${completedRide.rideCode} completed. Direct fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
-                  bodyMr: `राइड ${completedRide.rideCode} पूर्ण झाली. भाडे: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
-                  rideId: completedRide.id,
-                }),
+                this.recordUserNotification(
+                  {
+                    userId: completedRide.driverUserId,
+                    targetRole: 'driver',
+                    type: 'rideCompleted',
+                    category: 'rides',
+                    titleEn: 'Ride Completed',
+                    titleMr: 'राइड पूर्ण झाली',
+                    bodyEn: `Ride ${completedRide.rideCode} completed. Direct fare: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
+                    bodyMr: `राइड ${completedRide.rideCode} पूर्ण झाली. भाडे: ₹${completedRide.finalFare ?? completedRide.agreedFare ?? completedRide.suggestedFare}.`,
+                    rideId: completedRide.id,
+                  },
+                  {
+                    pushDedupKey: `ride_completed:${completedRide.id}:driver`,
+                    preferenceKey: 'rideUpdates',
+                  },
+                ),
               ]
             : []),
         ]);
@@ -1624,33 +1761,45 @@ export class RideService {
           )
         : Promise.resolve(),
       actorRole === 'driver'
-        ? this.recordUserNotification({
-            userId: cancelled.customerUserId,
-            targetRole: 'customer',
-            type: 'rideCancelled',
-            category: 'rides',
-            titleEn: 'Ride Cancelled by Driver',
-            titleMr: 'चालकाने राइड रद्द केली',
-            bodyEn: cleanReason
-              ? `Your ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
-              : `Your ride ${cancelled.rideCode} was cancelled by the driver.`,
-            bodyMr: `तुमची राइड ${cancelled.rideCode} चालकाने रद्द केली.`,
-            rideId: cancelled.id,
-          })
-        : cancelled.driverUserId
-          ? this.recordUserNotification({
-              userId: cancelled.driverUserId,
-              targetRole: 'driver',
+        ? this.recordUserNotification(
+            {
+              userId: cancelled.customerUserId,
+              targetRole: 'customer',
               type: 'rideCancelled',
               category: 'rides',
-              titleEn: 'Ride Cancelled by Customer',
-              titleMr: 'ग्राहकाने राइड रद्द केली',
+              titleEn: 'Ride Cancelled by Driver',
+              titleMr: 'चालकाने राइड रद्द केली',
               bodyEn: cleanReason
-                ? `Ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
-                : `Ride ${cancelled.rideCode} was cancelled by the customer.`,
-              bodyMr: `राइड ${cancelled.rideCode} ग्राहकाने रद्द केली.`,
+                ? `Your ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
+                : `Your ride ${cancelled.rideCode} was cancelled by the driver.`,
+              bodyMr: `तुमची राइड ${cancelled.rideCode} चालकाने रद्द केली.`,
               rideId: cancelled.id,
-            })
+            },
+            {
+              pushDedupKey: `ride_cancelled:${cancelled.id}:customer`,
+              preferenceKey: 'rideUpdates',
+            },
+          )
+        : cancelled.driverUserId
+          ? this.recordUserNotification(
+              {
+                userId: cancelled.driverUserId,
+                targetRole: 'driver',
+                type: 'rideCancelled',
+                category: 'rides',
+                titleEn: 'Ride Cancelled by Customer',
+                titleMr: 'ग्राहकाने राइड रद्द केली',
+                bodyEn: cleanReason
+                  ? `Ride ${cancelled.rideCode} was cancelled: ${cleanReason}`
+                  : `Ride ${cancelled.rideCode} was cancelled by the customer.`,
+                bodyMr: `राइड ${cancelled.rideCode} ग्राहकाने रद्द केली.`,
+                rideId: cancelled.id,
+              },
+              {
+                pushDedupKey: `ride_cancelled:${cancelled.id}:driver`,
+                preferenceKey: 'rideUpdates',
+              },
+            )
           : Promise.resolve(),
     ]);
 

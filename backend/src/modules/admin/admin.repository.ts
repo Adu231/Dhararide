@@ -1029,6 +1029,9 @@ export class MongooseAdminRepository implements AdminRepository {
       ...(d.scheduledFor ? { scheduledFor: d.scheduledFor.toISOString() } : {}),
       createdAt: d.createdAt.toISOString(),
       status: d.status,
+      ...(d.deliverySummary ? { deliverySummary: d.deliverySummary } : {}),
+      ...(d.sentAt ? { sentAt: d.sentAt.toISOString() } : {}),
+      ...(d.lastError ? { lastError: d.lastError } : {}),
     }));
   }
 
@@ -1072,6 +1075,9 @@ export class MongooseAdminRepository implements AdminRepository {
       ...(doc.scheduledFor ? { scheduledFor: doc.scheduledFor.toISOString() } : {}),
       createdAt: doc.createdAt.toISOString(),
       status: doc.status,
+      ...(doc.deliverySummary ? { deliverySummary: doc.deliverySummary } : {}),
+      ...(doc.sentAt ? { sentAt: doc.sentAt.toISOString() } : {}),
+      ...(doc.lastError ? { lastError: doc.lastError } : {}),
     };
   }
 

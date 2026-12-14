@@ -44,6 +44,14 @@ export interface EnvConfig {
   outboxLockTtlMs: number;
   locationBroadcastIntervalMs: number;
   trustProxyHops: number;
+  fcmEnabled?: boolean;
+  firebaseProjectId?: string;
+  firebaseClientEmail?: string;
+  firebasePrivateKey?: string;
+  firebaseServiceAccountPath?: string;
+  fcmPushSweepIntervalMs?: number;
+  fcmPushMaxAttempts?: number;
+  fcmPushRetryBaseDelayMs?: number;
 }
 
 export interface ParseEnvOptions {
@@ -216,6 +224,36 @@ const envSchema = z.object({
     .max(60000)
     .default(30000),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
+  FCM_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim().toLowerCase() === 'true'),
+  FIREBASE_PROJECT_ID: optionalR2ValueSchema,
+  FIREBASE_CLIENT_EMAIL: optionalR2ValueSchema,
+  FIREBASE_PRIVATE_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .refine((v) => !v.includes('<your-'), {
+        message: 'FIREBASE_PRIVATE_KEY must not contain template placeholders',
+      })
+      .optional(),
+  ),
+  FIREBASE_SERVICE_ACCOUNT_PATH: optionalNonEmptyString,
+  FCM_PUSH_SWEEP_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(300000)
+    .default(5000),
+  FCM_PUSH_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  FCM_PUSH_RETRY_BASE_DELAY_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(60000)
+    .default(5000),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -373,6 +411,14 @@ export function parseEnvConfig(
     locationBroadcastIntervalMs: data.LOCATION_BROADCAST_INTERVAL_MS,
     trustProxyHops:
       data.TRUST_PROXY_HOPS ?? (data.NODE_ENV === 'production' ? 1 : 0),
+    fcmEnabled: data.FCM_ENABLED,
+    firebaseProjectId: data.FIREBASE_PROJECT_ID,
+    firebaseClientEmail: data.FIREBASE_CLIENT_EMAIL,
+    firebasePrivateKey: data.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+    firebaseServiceAccountPath: data.FIREBASE_SERVICE_ACCOUNT_PATH,
+    fcmPushSweepIntervalMs: data.FCM_PUSH_SWEEP_INTERVAL_MS,
+    fcmPushMaxAttempts: data.FCM_PUSH_MAX_ATTEMPTS,
+    fcmPushRetryBaseDelayMs: data.FCM_PUSH_RETRY_BASE_DELAY_MS,
   };
 }
 

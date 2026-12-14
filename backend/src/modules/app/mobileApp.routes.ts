@@ -3,7 +3,11 @@ import { type AuthMiddlewareHandlers } from '../../middleware/authMiddleware';
 import { validateBody } from '../../middleware/validateRequest';
 import { type MobileAppController } from './mobileApp.controller';
 import {
-  fcmTokenBodySchema,
+  refreshFcmTokenBodySchema,
+  registerFcmTokenBodySchema,
+  unregisterFcmTokenBodySchema,
+} from '../notifications/push.validators';
+import {
   submitComplaintBodySchema,
   updateNotificationSettingsBodySchema,
 } from './mobileApp.validators';
@@ -78,15 +82,39 @@ export function createAppNotificationsRouter(
     '/fcm/register',
     middleware.requireAuth,
     middleware.requireRole('customer', 'driver'),
-    validateBody(fcmTokenBodySchema),
-    controller.fcmUnconfigured,
+    validateBody(registerFcmTokenBodySchema),
+    controller.registerFcmToken,
+  );
+
+  router.post(
+    '/fcm/refresh',
+    middleware.requireAuth,
+    middleware.requireRole('customer', 'driver'),
+    validateBody(refreshFcmTokenBodySchema),
+    controller.refreshFcmToken,
+  );
+
+  router.post(
+    '/fcm/unregister',
+    middleware.requireAuth,
+    middleware.requireRole('customer', 'driver'),
+    validateBody(unregisterFcmTokenBodySchema),
+    controller.unregisterFcmToken,
   );
 
   router.delete(
     '/fcm/unregister',
     middleware.requireAuth,
     middleware.requireRole('customer', 'driver'),
-    controller.fcmUnconfigured,
+    validateBody(unregisterFcmTokenBodySchema),
+    controller.unregisterFcmToken,
+  );
+
+  router.get(
+    '/fcm/devices',
+    middleware.requireAuth,
+    middleware.requireRole('customer', 'driver'),
+    controller.listMyFcmDevices,
   );
 
   router.patch(

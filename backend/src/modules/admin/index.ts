@@ -2,10 +2,15 @@ import { type Router } from 'express';
 import { type Logger } from '../../logs/logger';
 import { type AuthMiddlewareHandlers } from '../../middleware/authMiddleware';
 import { type DriverService } from '../drivers/driver.service';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import { AdminController } from './admin.controller';
 import { type AdminRepository } from './admin.repository';
 import { createAdminPanelRouter } from './admin.routes';
-import { AdminService, type SessionRevocationHook } from './admin.service';
+import {
+  AdminService,
+  type AdminUserNotificationRecorder,
+  type SessionRevocationHook,
+} from './admin.service';
 
 export interface AdminPanelModule {
   adminService: AdminService;
@@ -18,12 +23,16 @@ export function createAdminPanelModule(options: {
   authMiddleware: AuthMiddlewareHandlers;
   logger: Logger;
   onSessionRevoked?: SessionRevocationHook;
+  pushService?: PushNotificationService;
+  userNotificationRecorder?: AdminUserNotificationRecorder;
 }): AdminPanelModule {
   const adminService = new AdminService({
     adminRepo: options.adminRepo,
     driverService: options.driverService,
     logger: options.logger,
     onSessionRevoked: options.onSessionRevoked,
+    pushService: options.pushService,
+    userNotificationRecorder: options.userNotificationRecorder,
   });
 
   const controller = new AdminController(adminService);

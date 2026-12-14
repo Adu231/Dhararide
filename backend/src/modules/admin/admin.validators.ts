@@ -135,7 +135,7 @@ export const adminCreatePushNotificationBodySchema = z
     scheduleMode: z.enum(['send_now', 'schedule']),
     scheduledFor: z.string().trim().optional(),
     createdAt: z.string().trim().optional(),
-    status: z.enum(['draft', 'scheduled', 'published_preview']),
+    status: z.enum(['draft', 'scheduled', 'sending', 'published_preview']),
   })
   .passthrough();
 

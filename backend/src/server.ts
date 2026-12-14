@@ -13,6 +13,11 @@ import { createAdminPanelModule } from './modules/admin';
 import { MongooseAdminRepository } from './modules/admin/admin.repository';
 import { createMobileAppModule } from './modules/app';
 import { MongooseMobileAppRepository } from './modules/app/mobileApp.repository';
+import {
+  createFcmGatewayFromConfig,
+  MongoosePushNotificationRepository,
+  PushNotificationService,
+} from './modules/notifications';
 import { createRideModule } from './modules/rides';
 import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
 import { MongooseRideRepository } from './modules/rides/ride.repository';
@@ -83,9 +88,32 @@ async function bootstrap(): Promise<void> {
     getProfileConnection: () => databaseManager.getProfileConnection(),
     getRideConnection: () => databaseManager.getRideConnection(),
   });
+  const pushRepo = new MongoosePushNotificationRepository(() =>
+    databaseManager.getProfileConnection(),
+  );
+  const fcmGateway = createFcmGatewayFromConfig({
+    config: {
+      enabled: Boolean(env.fcmEnabled),
+      projectId: env.firebaseProjectId,
+      clientEmail: env.firebaseClientEmail,
+      privateKey: env.firebasePrivateKey,
+      serviceAccountPath: env.firebaseServiceAccountPath,
+    },
+    logger,
+  });
+  const pushService = new PushNotificationService({
+    pushRepo,
+    fcmGateway,
+    createPersistentNotification: (input) =>
+      mobileAppRepo.createNotification(input),
+    logger,
+    maxAttempts: env.fcmPushMaxAttempts,
+    retryBaseDelayMs: env.fcmPushRetryBaseDelayMs,
+  });
   const mobileAppModule = createMobileAppModule({
     repo: mobileAppRepo,
     rideRedisStore,
+    pushService,
     authMiddleware: authModule.authMiddleware,
     logger,
   });
@@ -102,6 +130,7 @@ async function bootstrap(): Promise<void> {
     authMiddleware: authModule.authMiddleware,
     realtimeNotifier,
     userNotificationRecorder: (input) => mobileAppRepo.createNotification(input),
+    pushService,
   });
 
   const adminModule = createAdminPanelModule({
@@ -112,6 +141,8 @@ async function bootstrap(): Promise<void> {
     driverService: driverModule.driverService,
     authMiddleware: authModule.authMiddleware,
     logger,
+    pushService,
+    userNotificationRecorder: (input) => mobileAppRepo.createNotification(input),
   });
 
   const app = createApp({
@@ -166,6 +197,9 @@ async function bootstrap(): Promise<void> {
   });
 
   authModule.authService.setSessionInvalidatedHook(async ({ userId, sessionId, reason }) => {
+    if (reason === 'logout_all_devices' && userId) {
+      await pushService.deactivateAllTokensForUserOnLogout(userId, reason);
+    }
     if (sessionId) {
       await socketServer.disconnectSession(sessionId, reason);
       return;
@@ -187,12 +221,14 @@ async function bootstrap(): Promise<void> {
 
   const rideWorkers = new RideBackgroundWorkers({
     rideService: rideModule.rideService,
+    pushService,
     logger,
     dispatchSweepIntervalMs: env.dispatchSweepIntervalMs,
     outboxSweepIntervalMs: env.outboxSweepIntervalMs,
     outboxMaxAttempts: env.outboxMaxAttempts,
     outboxRetryBaseDelayMs: env.outboxRetryBaseDelayMs,
     outboxLockTtlMs: env.outboxLockTtlMs,
+    pushSweepIntervalMs: env.fcmPushSweepIntervalMs,
     isInfrastructureReady: () =>
       databaseManager.getRideConnection()?.readyState === 1 &&
       databaseManager.getProfileConnection()?.readyState === 1 &&

@@ -47,6 +47,23 @@ export interface AdminNotificationAckDocument {
   acknowledgedAt: Date;
 }
 
+export type AdminPushCampaignStatus =
+  | 'draft'
+  | 'scheduled'
+  | 'sending'
+  | 'sent'
+  | 'partially_sent'
+  | 'failed'
+  | 'published_preview';
+
+export interface AdminPushDeliverySummary {
+  totalRecipients: number;
+  totalDevicesTargeted: number;
+  successCount: number;
+  failureCount: number;
+  invalidTokensRemoved: number;
+}
+
 export interface AdminPushNotificationDocument {
   _id: Types.ObjectId;
   title: string;
@@ -57,7 +74,10 @@ export interface AdminPushNotificationDocument {
   deepLink?: string;
   scheduleMode: 'send_now' | 'schedule';
   scheduledFor?: Date;
-  status: 'draft' | 'scheduled' | 'published_preview';
+  status: AdminPushCampaignStatus;
+  deliverySummary?: AdminPushDeliverySummary;
+  sentAt?: Date;
+  lastError?: string;
   createdByAdminId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -201,10 +221,24 @@ const adminPushNotificationSchema = new Schema<AdminPushNotificationDocument>(
     scheduledFor: { type: Date, required: false },
     status: {
       type: String,
-      enum: ['draft', 'scheduled', 'published_preview'],
+      enum: [
+        'draft',
+        'scheduled',
+        'sending',
+        'sent',
+        'partially_sent',
+        'failed',
+        'published_preview',
+      ],
       required: true,
       default: 'draft',
     },
+    deliverySummary: {
+      type: Schema.Types.Mixed,
+      required: false,
+    },
+    sentAt: { type: Date, required: false },
+    lastError: { type: String, required: false, maxlength: 500 },
     createdByAdminId: { type: String, required: true },
   },
   {

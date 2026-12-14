@@ -1,5 +1,7 @@
 import { type NextFunction, type Request, type Response } from 'express';
 import { AppError } from '../../utils/appError';
+import { type DevicePlatform } from '../notifications/push.types';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import { type MobileAppService } from './mobileApp.service';
 import {
   listComplaintsQuerySchema,
@@ -21,9 +23,25 @@ function getIdempotencyKey(req: Request, bodyKey?: string): string | undefined {
 
 export class MobileAppController {
   private readonly service: MobileAppService;
+  private readonly pushService?: PushNotificationService;
 
-  constructor(service: MobileAppService) {
+  constructor(
+    service: MobileAppService,
+    pushService?: PushNotificationService,
+  ) {
     this.service = service;
+    this.pushService = pushService;
+  }
+
+  private requireConfiguredPushService(): PushNotificationService {
+    if (!this.pushService || !this.pushService.isFcmConfigured()) {
+      throw new AppError(
+        'Push notification gateway is not yet configured.',
+        503,
+        'FCM_NOT_CONFIGURED',
+      );
+    }
+    return this.pushService;
   }
 
   public readonly submitComplaint = async (
@@ -255,12 +273,130 @@ export class MobileAppController {
     }
   };
 
-  public readonly fcmUnconfigured = (_req: Request, _res: Response): void => {
-    throw new AppError(
-      'Push notification gateway is not yet configured.',
-      503,
-      'FCM_NOT_CONFIGURED',
-    );
+  public readonly registerFcmToken = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const pushService = this.requireConfiguredPushService();
+      const body = req.body as {
+        fcmToken?: string;
+        token?: string;
+        platform?: DevicePlatform;
+        deviceId?: string;
+        appVersion?: string;
+      };
+      const rawToken = (body.fcmToken ?? body.token ?? '').trim();
+      const device = await pushService.registerDeviceToken({
+        auth: req.auth,
+        token: rawToken,
+        platform: body.platform ?? 'android',
+        deviceId: body.deviceId,
+        appVersion: body.appVersion,
+      });
+      res.status(200).json({
+        success: true,
+        registered: true,
+        device,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly refreshFcmToken = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const pushService = this.requireConfiguredPushService();
+      const body = req.body as {
+        fcmToken?: string;
+        token?: string;
+        previousToken?: string;
+        platform?: DevicePlatform;
+        deviceId?: string;
+        appVersion?: string;
+      };
+      const rawToken = (body.fcmToken ?? body.token ?? '').trim();
+      const device = await pushService.refreshDeviceToken({
+        auth: req.auth,
+        token: rawToken,
+        previousToken: body.previousToken,
+        platform: body.platform ?? 'android',
+        deviceId: body.deviceId,
+        appVersion: body.appVersion,
+      });
+      res.status(200).json({
+        success: true,
+        refreshed: true,
+        device,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly unregisterFcmToken = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const pushService = this.requireConfiguredPushService();
+      const body = (req.body ?? {}) as {
+        fcmToken?: string;
+        token?: string;
+        deviceId?: string;
+      };
+      const result = await pushService.unregisterDeviceToken({
+        auth: req.auth,
+        token: body.fcmToken ?? body.token,
+        deviceId: body.deviceId,
+      });
+      res.status(200).json({
+        success: true,
+        ...result,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly listMyFcmDevices = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const pushService = this.requireConfiguredPushService();
+      const devices = await pushService.listMyDevices(req.auth);
+      res.status(200).json({
+        success: true,
+        devices,
+        count: devices.length,
+        requestId: req.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
   };
 
   public readonly getPublicAppUpdateConfig = async (

@@ -1,6 +1,7 @@
 import { type Router } from 'express';
 import { type Logger } from '../../logs/logger';
 import { type AuthMiddlewareHandlers } from '../../middleware/authMiddleware';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import { type RideRedisStore } from '../rides/rideRedisStore';
 import { MobileAppController } from './mobileApp.controller';
 import { type MobileAppRepository } from './mobileApp.repository';
@@ -21,6 +22,7 @@ export interface MobileAppModule {
 export function createMobileAppModule(options: {
   repo: MobileAppRepository;
   rideRedisStore?: RideRedisStore;
+  pushService?: PushNotificationService;
   authMiddleware: AuthMiddlewareHandlers;
   logger: Logger;
 }): MobileAppModule {
@@ -30,7 +32,10 @@ export function createMobileAppModule(options: {
     logger: options.logger,
   });
 
-  const controller = new MobileAppController(mobileAppService);
+  const controller = new MobileAppController(
+    mobileAppService,
+    options.pushService,
+  );
 
   return {
     mobileAppService,

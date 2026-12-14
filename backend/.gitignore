@@ -9,6 +9,12 @@ dist/
 .env.*
 !.env.example
 
+# Firebase service account credentials (never commit)
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccount*.json
+firebase-credentials*.json
+
 # Runtime logs
 logs/
 *.log

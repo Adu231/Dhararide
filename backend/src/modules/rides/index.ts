@@ -3,6 +3,7 @@ import { type EnvConfig } from '../../config/env';
 import { type Logger } from '../../logs/logger';
 import { type AuthMiddlewareHandlers } from '../../middleware/authMiddleware';
 import { type DriverService } from '../drivers/driver.service';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import {
   type AdminAlertNotifier,
   type ProfileRideBridge,
@@ -39,6 +40,7 @@ export function createRideModule(options: {
   adminAlertNotifier?: AdminAlertNotifier;
   realtimeNotifier?: RealtimeRideNotifier;
   userNotificationRecorder?: UserNotificationRecorder;
+  pushService?: PushNotificationService;
   configOverrides?: Partial<RideServiceConfig>;
 }): RideModule {
   const adminAlertNotifier =
@@ -56,6 +58,7 @@ export function createRideModule(options: {
     adminAlertNotifier,
     realtimeNotifier: options.realtimeNotifier,
     userNotificationRecorder: options.userNotificationRecorder,
+    pushService: options.pushService,
     logger: options.logger,
     config: {
       otpHashSecret: options.env.otpHashSecret,

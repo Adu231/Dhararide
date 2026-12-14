@@ -1,7 +1,9 @@
-import { type Logger } from '../../logs/logger';
+import { type Logger, sanitizeLogString } from '../../logs/logger';
 import { type AuthenticatedRequestContext } from '../../types/common';
 import { AppError } from '../../utils/appError';
+import { type CreateAppNotificationInput } from '../app/mobileApp.types';
 import { type DriverService } from '../drivers/driver.service';
+import { type PushNotificationService } from '../notifications/pushNotification.service';
 import {
   type DriverAvailability,
   type DriverVerificationStatus,
@@ -30,22 +32,94 @@ export type SessionRevocationHook = (params: {
   reason: string;
 }) => Promise<void> | void;
 
+export type AdminUserNotificationRecorder = (
+  input: CreateAppNotificationInput,
+) => Promise<{ id?: string } | unknown>;
+
 export class AdminService {
   private readonly adminRepo: AdminRepository;
   private readonly driverService: DriverService;
   private readonly logger: Logger;
   private onSessionRevoked?: SessionRevocationHook;
+  private readonly pushService?: PushNotificationService;
+  private readonly userNotificationRecorder?: AdminUserNotificationRecorder;
 
   constructor(options: {
     adminRepo: AdminRepository;
     driverService: DriverService;
     logger: Logger;
     onSessionRevoked?: SessionRevocationHook;
+    pushService?: PushNotificationService;
+    userNotificationRecorder?: AdminUserNotificationRecorder;
   }) {
     this.adminRepo = options.adminRepo;
     this.driverService = options.driverService;
     this.logger = options.logger;
     this.onSessionRevoked = options.onSessionRevoked;
+    this.pushService = options.pushService;
+    this.userNotificationRecorder = options.userNotificationRecorder;
+  }
+
+  private async notifyUserNonFatal(
+    input: CreateAppNotificationInput,
+    dedupKey: string,
+  ): Promise<void> {
+    let persistedId: string | undefined;
+    if (this.userNotificationRecorder) {
+      try {
+        const res = await this.userNotificationRecorder(input);
+        if (
+          typeof res === 'object' &&
+          res !== null &&
+          'id' in res &&
+          typeof (res as { id?: unknown }).id === 'string'
+        ) {
+          persistedId = (res as { id: string }).id;
+        }
+      } catch (error) {
+        this.logger.warn('Non-fatal admin user notification persistence failure', {
+          type: input.type,
+          userId: input.userId,
+          reason:
+            error instanceof Error
+              ? sanitizeLogString(error.message)
+              : 'Persistence error',
+        });
+      }
+    }
+
+    if (
+      this.pushService?.isFcmConfigured() &&
+      (input.targetRole === 'customer' || input.targetRole === 'driver')
+    ) {
+      try {
+        await this.pushService.enqueueAndDispatchPush({
+          sourceType: 'user_notification',
+          sourceId: persistedId ?? dedupKey,
+          dedupKey,
+          targetUserId: input.userId,
+          targetRole: input.targetRole,
+          notificationType: input.type,
+          category: input.category,
+          preferenceKey: 'always',
+          titleEn: input.titleEn,
+          titleMr: input.titleMr,
+          bodyEn: input.bodyEn,
+          bodyMr: input.bodyMr,
+          rideId: input.rideId,
+          deepLink: input.deepLink,
+        });
+      } catch (error) {
+        this.logger.warn('Non-fatal admin alert FCM push dispatch failure', {
+          type: input.type,
+          userId: input.userId,
+          reason:
+            error instanceof Error
+              ? sanitizeLogString(error.message)
+              : 'FCM dispatch error',
+        });
+      }
+    }
   }
 
   public setSessionRevokedHook(hook: SessionRevocationHook): void {
@@ -180,6 +254,19 @@ export class AdminService {
       targetId: driver.id,
       requestId: params.requestId,
     });
+    await this.notifyUserNonFatal(
+      {
+        userId: driver.userId,
+        targetRole: 'driver',
+        type: 'kycApproved',
+        category: 'alerts',
+        titleEn: 'KYC Approved — You Can Go Online!',
+        titleMr: 'केवायसी मंजूर — आता तुम्ही ऑनलाइन येऊ शकता!',
+        bodyEn: 'Your DharRide driver profile and KYC documents are approved.',
+        bodyMr: 'तुमची धारराइड चालक नोंदणी व केवायसी कागदपत्रे मंजूर झाली आहेत.',
+      },
+      `kyc_approved:${driver.id}`,
+    );
     return driver;
   }
 
@@ -198,6 +285,19 @@ export class AdminService {
       details: params.reason,
       requestId: params.requestId,
     });
+    await this.notifyUserNonFatal(
+      {
+        userId: driver.userId,
+        targetRole: 'driver',
+        type: 'kycRejected',
+        category: 'alerts',
+        titleEn: 'KYC Verification Needs Attention',
+        titleMr: 'केवायसी पडताळणी नाकारली आहे',
+        bodyEn: `Your driver KYC verification was rejected: ${params.reason}`,
+        bodyMr: `तुमची चालक केवायसी पडताळणी नाकारली आहे: ${params.reason}`,
+      },
+      `kyc_rejected:${driver.id}:${driver.rejectionReason ?? 'none'}`,
+    );
     return driver;
   }
 
@@ -223,6 +323,19 @@ export class AdminService {
       details: cleanReason,
       requestId: params.requestId,
     });
+    await this.notifyUserNonFatal(
+      {
+        userId: driver.userId,
+        targetRole: 'driver',
+        type: 'systemAlert',
+        category: 'alerts',
+        titleEn: 'Driver Account Suspended',
+        titleMr: 'चालक खाते निलंबित केले आहे',
+        bodyEn: `Your driver account has been suspended: ${cleanReason}`,
+        bodyMr: `तुमचे चालक खाते निलंबित केले आहे: ${cleanReason}`,
+      },
+      `driver_suspended:${driver.id}:${Date.now()}`,
+    );
     return driver;
   }
 
@@ -350,6 +463,22 @@ export class AdminService {
       details: `status=${params.status}`,
       requestId: params.requestId,
     });
+    if (updated.userRole === 'customer' || updated.userRole === 'driver') {
+      await this.notifyUserNonFatal(
+        {
+          userId: updated.userId,
+          targetRole: updated.userRole,
+          type: 'supportUpdate',
+          category: 'alerts',
+          titleEn: 'Support Ticket Updated',
+          titleMr: 'तक्रार स्थिती अद्यतनित केली',
+          bodyEn: `Your complaint (${updated.category}) status is now ${updated.status}.`,
+          bodyMr: `तुमच्या तक्रारीची (${updated.category}) स्थिती आता ${updated.status} आहे.`,
+          rideId: updated.rideId,
+        },
+        `complaint_upd:${updated.id}:${updated.status}`,
+      );
+    }
     return updated;
   }
 
@@ -426,16 +555,72 @@ export class AdminService {
     deepLink?: string;
     scheduleMode: 'send_now' | 'schedule';
     scheduledFor?: string;
-    status: 'draft' | 'scheduled' | 'published_preview';
+    status: 'draft' | 'scheduled' | 'sending' | 'published_preview';
     requestId?: string;
   }): Promise<AdminPushNotificationDto> {
     if (params.scheduleMode === 'send_now' || params.status === 'published_preview') {
-      throw new AppError(
-        'Live push notification delivery (Firebase Cloud Messaging Admin SDK) is not configured yet. Save as draft or schedule after FCM integration.',
-        503,
-        'PUSH_GATEWAY_NOT_CONFIGURED',
-      );
+      if (!this.pushService || !this.pushService.isFcmConfigured()) {
+        throw new AppError(
+          'Live push notification delivery (Firebase Cloud Messaging Admin SDK) is not configured yet. Save as draft or schedule after FCM integration.',
+          503,
+          'PUSH_GATEWAY_NOT_CONFIGURED',
+        );
+      }
+
+      if (
+        params.targetAudience === 'specific_user' &&
+        (!params.specificUserQuery || params.specificUserQuery.trim().length === 0)
+      ) {
+        throw new AppError(
+          'specificUserQuery is required when targetAudience is specific_user.',
+          400,
+          'VALIDATION_ERROR',
+        );
+      }
+
+      const saved = await this.adminRepo.savePushNotification({
+        title: params.title,
+        message: params.message,
+        notificationType: params.notificationType,
+        targetAudience: params.targetAudience,
+        specificUserQuery: params.specificUserQuery,
+        deepLink: params.deepLink,
+        scheduleMode: 'send_now',
+        scheduledFor: params.scheduledFor,
+        status: 'draft',
+        adminUserId: params.adminAuth.userId,
+      });
+
+      const outcome = await this.pushService.dispatchAdminCampaign({
+        campaignId: saved.id,
+        title: params.title,
+        message: params.message,
+        notificationType: params.notificationType,
+        targetAudience: params.targetAudience,
+        specificUserQuery: params.specificUserQuery,
+        deepLink: params.deepLink,
+      });
+
+      await this.adminRepo.recordAuditLog({
+        adminUserId: params.adminAuth.userId,
+        action: 'push_notification_dispatched',
+        targetType: 'notification',
+        targetId: saved.id,
+        details: `status=${outcome.status}, audience=${params.targetAudience}, success=${outcome.deliverySummary.successCount}, failures=${outcome.deliverySummary.failureCount}`,
+        requestId: params.requestId,
+      });
+
+      return {
+        ...saved,
+        status: outcome.status,
+        deliverySummary: outcome.deliverySummary,
+        ...(outcome.sentAt ? { sentAt: outcome.sentAt } : {}),
+        ...(outcome.lastError ? { lastError: outcome.lastError } : {}),
+      };
     }
+
+    const persistedStatus: 'draft' | 'scheduled' =
+      params.status === 'scheduled' ? 'scheduled' : 'draft';
     const created = await this.adminRepo.savePushNotification({
       title: params.title,
       message: params.message,
@@ -445,7 +630,7 @@ export class AdminService {
       deepLink: params.deepLink,
       scheduleMode: params.scheduleMode,
       scheduledFor: params.scheduledFor,
-      status: params.status,
+      status: persistedStatus,
       adminUserId: params.adminAuth.userId,
     });
     await this.adminRepo.recordAuditLog({
