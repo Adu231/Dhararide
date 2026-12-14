@@ -86,12 +86,34 @@ export interface AdminPushNotificationDocument {
 export interface AdminBackupRecordDocument {
   _id: Types.ObjectId;
   type: 'manual' | 'scheduled';
+  source?: 'profile_db' | 'ride_db' | 'kyc_documents';
+  triggerType?: 'manual' | 'scheduled' | 'pre_restore_safety';
+  environment?: 'development' | 'test' | 'production';
   sizeBytes: number;
+  plaintextSizeBytes?: number;
   status: 'completed' | 'in_progress' | 'failed';
   storageProvider: string;
+  storageKey?: string;
   encrypted: boolean;
+  plaintextSha256?: string;
+  ciphertextSha256?: string;
+  verificationStatus?: 'unverified' | 'verified' | 'corrupted' | 'missing';
+  verifiedAt?: Date;
   collectionsCount?: number;
   errorMessage?: string;
+  startedAt?: Date;
+  completedAt?: Date;
+  expiresAt?: Date;
+  attempts?: number;
+  maxAttempts?: number;
+  nextRetryAt?: Date;
+  lockedUntil?: Date;
+  lockedBy?: string;
+  isRestoring?: boolean;
+  isLatestKnownGood?: boolean;
+  dedupKey?: string;
+  idempotencyKey?: string;
+  createdByAdminId?: string;
   createdAt: Date;
 }
 
@@ -99,7 +121,10 @@ export interface AdminBackupAuditLogDocument {
   _id: Types.ObjectId;
   action:
     | 'backup_created'
+    | 'backup_verified'
+    | 'backup_cleaned_up'
     | 'backup_downloaded'
+    | 'restore_dry_run'
     | 'restore_initiated'
     | 'restore_completed'
     | 'restore_failed';
@@ -250,20 +275,78 @@ const adminPushNotificationSchema = new Schema<AdminPushNotificationDocument>(
 const adminBackupRecordSchema = new Schema<AdminBackupRecordDocument>(
   {
     type: { type: String, enum: ['manual', 'scheduled'], required: true },
+    source: {
+      type: String,
+      enum: ['profile_db', 'ride_db', 'kyc_documents'],
+      required: false,
+      index: true,
+    },
+    triggerType: {
+      type: String,
+      enum: ['manual', 'scheduled', 'pre_restore_safety'],
+      required: false,
+    },
+    environment: {
+      type: String,
+      enum: ['development', 'test', 'production'],
+      required: false,
+    },
     sizeBytes: { type: Number, required: true, min: 0 },
+    plaintextSizeBytes: { type: Number, required: false, min: 0 },
     status: {
       type: String,
       enum: ['completed', 'in_progress', 'failed'],
       required: true,
+      index: true,
     },
     storageProvider: { type: String, required: true, maxlength: 80 },
+    storageKey: { type: String, required: false, maxlength: 300 },
     encrypted: { type: Boolean, required: true, default: true },
+    plaintextSha256: { type: String, required: false, maxlength: 128 },
+    ciphertextSha256: { type: String, required: false, maxlength: 128 },
+    verificationStatus: {
+      type: String,
+      enum: ['unverified', 'verified', 'corrupted', 'missing'],
+      required: false,
+      default: 'unverified',
+    },
+    verifiedAt: { type: Date, required: false },
     collectionsCount: { type: Number, required: false },
     errorMessage: { type: String, required: false, maxlength: 500 },
+    startedAt: { type: Date, required: false },
+    completedAt: { type: Date, required: false },
+    expiresAt: { type: Date, required: false, index: true },
+    attempts: { type: Number, required: false, default: 0 },
+    maxAttempts: { type: Number, required: false, default: 3 },
+    nextRetryAt: { type: Date, required: false },
+    lockedUntil: { type: Date, required: false },
+    lockedBy: { type: String, required: false },
+    isRestoring: { type: Boolean, required: false, default: false },
+    isLatestKnownGood: { type: Boolean, required: false, default: false },
+    dedupKey: { type: String, required: false },
+    idempotencyKey: { type: String, required: false },
+    createdByAdminId: { type: String, required: false },
   },
   {
     collection: 'admin_backup_records',
     timestamps: { createdAt: true, updatedAt: false },
+  },
+);
+
+adminBackupRecordSchema.index(
+  { dedupKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { dedupKey: { $exists: true, $type: 'string' } },
+  },
+);
+adminBackupRecordSchema.index(
+  { idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotencyKey: { $exists: true, $type: 'string' },
+    },
   },
 );
 
@@ -273,7 +356,10 @@ const adminBackupAuditLogSchema = new Schema<AdminBackupAuditLogDocument>(
       type: String,
       enum: [
         'backup_created',
+        'backup_verified',
+        'backup_cleaned_up',
         'backup_downloaded',
+        'restore_dry_run',
         'restore_initiated',
         'restore_completed',
         'restore_failed',

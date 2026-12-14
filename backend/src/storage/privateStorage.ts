@@ -16,8 +16,14 @@ export interface SignedUrlResult {
   expiresInSeconds: number;
 }
 
+export interface HeadPrivateObjectResult {
+  key: string;
+  sizeBytes: number;
+  etag?: string;
+}
+
 /**
- * Isolated storage abstraction for private KYC documents and future encrypted
+ * Isolated storage abstraction for private KYC documents and encrypted
  * backup artifacts. Business modules must depend only on this interface and
  * never write files into public directories or log object keys/signed URLs.
  */
@@ -25,6 +31,8 @@ export interface PrivateStorageProvider {
   readonly isConfigured: boolean;
   readonly providerName: string;
   putPrivateObject(input: PutPrivateObjectInput): Promise<PutPrivateObjectResult>;
+  getObject?(key: string): Promise<Buffer>;
+  headObject?(key: string): Promise<HeadPrivateObjectResult | null>;
   deleteObject(key: string): Promise<void>;
   createSignedReadUrl(
     key: string,

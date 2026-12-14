@@ -52,6 +52,17 @@ export interface EnvConfig {
   fcmPushSweepIntervalMs?: number;
   fcmPushMaxAttempts?: number;
   fcmPushRetryBaseDelayMs?: number;
+  backupEnabled?: boolean;
+  r2BucketBackups?: string;
+  backupEncryptionKey?: string;
+  backupProfileIntervalHours?: number;
+  backupRideIntervalHours?: number;
+  backupKycIntervalHours?: number;
+  backupRetentionDays?: number;
+  backupRetentionMinKeep?: number;
+  backupSweepIntervalMs?: number;
+  backupMaxAttempts?: number;
+  backupRetryBaseDelayMs?: number;
 }
 
 export interface ParseEnvOptions {
@@ -254,6 +265,37 @@ const envSchema = z.object({
     .min(500)
     .max(60000)
     .default(5000),
+  BACKUP_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim().toLowerCase() === 'true'),
+  R2_BUCKET_BACKUPS: optionalR2ValueSchema,
+  BACKUP_ENCRYPTION_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .refine((val) => {
+        if (val.includes('<replace-with') || val.startsWith('<your-')) return false;
+        if (/^[0-9a-fA-F]{64}$/.test(val)) return true;
+        try {
+          return Buffer.from(val, 'base64').length === 32;
+        } catch {
+          return false;
+        }
+      }, {
+        message: 'BACKUP_ENCRYPTION_KEY must be a 64-char hex or base64-encoded 32-byte key',
+      })
+      .optional(),
+  ),
+  BACKUP_PROFILE_INTERVAL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  BACKUP_RIDE_INTERVAL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  BACKUP_KYC_INTERVAL_HOURS: z.coerce.number().int().min(1).max(336).default(48),
+  BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  BACKUP_RETENTION_MIN_KEEP: z.coerce.number().int().min(1).max(100).default(3),
+  BACKUP_SWEEP_INTERVAL_MS: z.coerce.number().int().min(500).max(3600000).default(60000),
+  BACKUP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  BACKUP_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(500).max(60000).default(5000),
 });
 
 function parseCorsOrigins(raw: string): string[] {
@@ -419,6 +461,17 @@ export function parseEnvConfig(
     fcmPushSweepIntervalMs: data.FCM_PUSH_SWEEP_INTERVAL_MS,
     fcmPushMaxAttempts: data.FCM_PUSH_MAX_ATTEMPTS,
     fcmPushRetryBaseDelayMs: data.FCM_PUSH_RETRY_BASE_DELAY_MS,
+    backupEnabled: data.BACKUP_ENABLED,
+    r2BucketBackups: data.R2_BUCKET_BACKUPS,
+    backupEncryptionKey: data.BACKUP_ENCRYPTION_KEY,
+    backupProfileIntervalHours: data.BACKUP_PROFILE_INTERVAL_HOURS,
+    backupRideIntervalHours: data.BACKUP_RIDE_INTERVAL_HOURS,
+    backupKycIntervalHours: data.BACKUP_KYC_INTERVAL_HOURS,
+    backupRetentionDays: data.BACKUP_RETENTION_DAYS,
+    backupRetentionMinKeep: data.BACKUP_RETENTION_MIN_KEEP,
+    backupSweepIntervalMs: data.BACKUP_SWEEP_INTERVAL_MS,
+    backupMaxAttempts: data.BACKUP_MAX_ATTEMPTS,
+    backupRetryBaseDelayMs: data.BACKUP_RETRY_BASE_DELAY_MS,
   };
 }
 

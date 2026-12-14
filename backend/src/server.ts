@@ -14,10 +14,16 @@ import { MongooseAdminRepository } from './modules/admin/admin.repository';
 import { createMobileAppModule } from './modules/app';
 import { MongooseMobileAppRepository } from './modules/app/mobileApp.repository';
 import {
+  BackupService,
+  MongooseAtlasBackupAdapter,
+  MongooseBackupRepository,
+} from './modules/backup';
+import {
   createFcmGatewayFromConfig,
   MongoosePushNotificationRepository,
   PushNotificationService,
 } from './modules/notifications';
+import { CloudflareR2StorageProvider } from './storage/r2StorageProvider';
 import { createRideModule } from './modules/rides';
 import { MongooseProfileRideBridge } from './modules/rides/profileBridge';
 import { MongooseRideRepository } from './modules/rides/ride.repository';
@@ -66,6 +72,17 @@ async function bootstrap(): Promise<void> {
     databaseManager.getProfileConnection(),
   );
 
+  const kycStorageProvider = new CloudflareR2StorageProvider({
+    accountId: env.r2AccountId,
+    bucketName: env.r2BucketKyc,
+    accessKeyId: env.r2AccessKeyId,
+    secretAccessKey: env.r2SecretAccessKey,
+    endpoint: env.r2Endpoint,
+    region: env.r2Region,
+    defaultSignedUrlTtlSeconds: env.kycSignedUrlTtlSeconds,
+    logger,
+  });
+
   const driverModule = createDriverModule({
     env,
     logger,
@@ -73,13 +90,52 @@ async function bootstrap(): Promise<void> {
     authRepo,
     authMiddleware: authModule.authMiddleware,
     otpStore,
+    storageProvider: kycStorageProvider,
   });
 
+  const backupStorageProvider = new CloudflareR2StorageProvider({
+    accountId: env.r2AccountId,
+    bucketName: env.r2BucketBackups,
+    accessKeyId: env.r2AccessKeyId,
+    secretAccessKey: env.r2SecretAccessKey,
+    endpoint: env.r2Endpoint,
+    region: env.r2Region,
+    defaultSignedUrlTtlSeconds: 60,
+    logger,
+  });
   const rideRepo = new MongooseRideRepository(() =>
     databaseManager.getRideConnection(),
   );
   const rideRedisStore = new RideRedisStore({
     getRedisClient: () => redisManager.getDispatchCommandClient(),
+    logger,
+  });
+  const backupRepo = new MongooseBackupRepository(() =>
+    databaseManager.getProfileConnection(),
+  );
+  const backupDataAdapter = new MongooseAtlasBackupAdapter({
+    getProfileConnection: () => databaseManager.getProfileConnection(),
+    getRideConnection: () => databaseManager.getRideConnection(),
+    kycStorageProvider,
+    logger,
+  });
+  const backupService = new BackupService({
+    backupRepo,
+    backupStorage: backupStorageProvider,
+    dataAdapter: backupDataAdapter,
+    policy: {
+      enabled: Boolean(env.backupEnabled),
+      environment: env.nodeEnv,
+      profileIntervalHours: env.backupProfileIntervalHours ?? 12,
+      rideIntervalHours: env.backupRideIntervalHours ?? 24,
+      kycIntervalHours: env.backupKycIntervalHours ?? 48,
+      retentionDays: env.backupRetentionDays ?? 30,
+      retentionMinKeep: env.backupRetentionMinKeep ?? 3,
+      maxAttempts: env.backupMaxAttempts ?? 3,
+      retryBaseDelayMs: env.backupRetryBaseDelayMs ?? 5000,
+    },
+    encryptionKeyRaw: env.backupEncryptionKey,
+    rideRedisStore,
     logger,
   });
   const realtimeNotifier = new SocketRealtimeRideNotifier(logger);
@@ -143,6 +199,7 @@ async function bootstrap(): Promise<void> {
     logger,
     pushService,
     userNotificationRecorder: (input) => mobileAppRepo.createNotification(input),
+    backupService,
   });
 
   const app = createApp({
@@ -222,6 +279,7 @@ async function bootstrap(): Promise<void> {
   const rideWorkers = new RideBackgroundWorkers({
     rideService: rideModule.rideService,
     pushService,
+    backupService,
     logger,
     dispatchSweepIntervalMs: env.dispatchSweepIntervalMs,
     outboxSweepIntervalMs: env.outboxSweepIntervalMs,
@@ -229,6 +287,7 @@ async function bootstrap(): Promise<void> {
     outboxRetryBaseDelayMs: env.outboxRetryBaseDelayMs,
     outboxLockTtlMs: env.outboxLockTtlMs,
     pushSweepIntervalMs: env.fcmPushSweepIntervalMs,
+    backupSweepIntervalMs: env.backupSweepIntervalMs,
     isInfrastructureReady: () =>
       databaseManager.getRideConnection()?.readyState === 1 &&
       databaseManager.getProfileConnection()?.readyState === 1 &&

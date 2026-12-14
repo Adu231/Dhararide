@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import { type Logger, sanitizeLogString } from '../logs/logger';
+import { type BackupService } from '../modules/backup/backup.service';
 import { type PushNotificationService } from '../modules/notifications/pushNotification.service';
 import { type RideService } from '../modules/rides/ride.service';
 
 export interface RideWorkersOptions {
   rideService: RideService;
   pushService?: PushNotificationService;
+  backupService?: BackupService;
   logger: Logger;
   dispatchSweepIntervalMs: number;
   outboxSweepIntervalMs: number;
@@ -14,6 +16,8 @@ export interface RideWorkersOptions {
   outboxLockTtlMs: number;
   pushSweepIntervalMs?: number;
   pushLockTtlMs?: number;
+  backupSweepIntervalMs?: number;
+  backupLockTtlMs?: number;
   isInfrastructureReady?: () => boolean;
   workerId?: string;
 }
@@ -21,6 +25,7 @@ export interface RideWorkersOptions {
 export class RideBackgroundWorkers {
   private readonly rideService: RideService;
   private readonly pushService?: PushNotificationService;
+  private readonly backupService?: BackupService;
   private readonly logger: Logger;
   private readonly dispatchSweepIntervalMs: number;
   private readonly outboxSweepIntervalMs: number;
@@ -29,20 +34,25 @@ export class RideBackgroundWorkers {
   private readonly outboxLockTtlMs: number;
   private readonly pushSweepIntervalMs: number;
   private readonly pushLockTtlMs: number;
+  private readonly backupSweepIntervalMs: number;
+  private readonly backupLockTtlMs: number;
   private readonly isInfrastructureReady: () => boolean;
   private readonly workerId: string;
 
   private dispatchTimer: NodeJS.Timeout | null = null;
   private outboxTimer: NodeJS.Timeout | null = null;
   private pushTimer: NodeJS.Timeout | null = null;
+  private backupTimer: NodeJS.Timeout | null = null;
   private dispatchRunning = false;
   private outboxRunning = false;
   private pushRunning = false;
+  private backupRunning = false;
   private stopped = false;
 
   constructor(options: RideWorkersOptions) {
     this.rideService = options.rideService;
     this.pushService = options.pushService;
+    this.backupService = options.backupService;
     this.logger = options.logger;
     this.dispatchSweepIntervalMs = options.dispatchSweepIntervalMs;
     this.outboxSweepIntervalMs = options.outboxSweepIntervalMs;
@@ -51,6 +61,8 @@ export class RideBackgroundWorkers {
     this.outboxLockTtlMs = options.outboxLockTtlMs;
     this.pushSweepIntervalMs = options.pushSweepIntervalMs ?? 5000;
     this.pushLockTtlMs = options.pushLockTtlMs ?? 30000;
+    this.backupSweepIntervalMs = options.backupSweepIntervalMs ?? 60000;
+    this.backupLockTtlMs = options.backupLockTtlMs ?? 120000;
     this.isInfrastructureReady = options.isInfrastructureReady ?? (() => true);
     this.workerId = options.workerId ?? `worker-${crypto.randomUUID().slice(0, 8)}`;
   }
@@ -78,6 +90,13 @@ export class RideBackgroundWorkers {
       this.pushTimer.unref();
     }
 
+    if (this.backupService && !this.backupTimer) {
+      this.backupTimer = setInterval(() => {
+        void this.runBackupSweepOnce();
+      }, this.backupSweepIntervalMs);
+      this.backupTimer.unref();
+    }
+
     this.logger.info('Started ride background workers', {
       workerId: this.workerId,
       dispatchSweepIntervalMs: this.dispatchSweepIntervalMs,
@@ -99,9 +118,18 @@ export class RideBackgroundWorkers {
       clearInterval(this.pushTimer);
       this.pushTimer = null;
     }
+    if (this.backupTimer) {
+      clearInterval(this.backupTimer);
+      this.backupTimer = null;
+    }
 
     // Drain any in-flight tick cleanly before process shutdown closes Mongo connections.
-    while (this.dispatchRunning || this.outboxRunning || this.pushRunning) {
+    while (
+      this.dispatchRunning ||
+      this.outboxRunning ||
+      this.pushRunning ||
+      this.backupRunning
+    ) {
       await new Promise<void>((resolve) => setTimeout(resolve, 25));
     }
 
@@ -236,6 +264,55 @@ export class RideBackgroundWorkers {
       };
     } finally {
       this.pushRunning = false;
+    }
+  }
+
+  public async runBackupSweepOnce(): Promise<{
+    scheduledCreated: number;
+    claimed: number;
+    completed: number;
+    failed: number;
+    cleanedUp: number;
+  }> {
+    if (
+      this.stopped ||
+      this.backupRunning ||
+      !this.backupService ||
+      !this.backupService.isConfigured() ||
+      !this.isInfrastructureReady()
+    ) {
+      return {
+        scheduledCreated: 0,
+        claimed: 0,
+        completed: 0,
+        failed: 0,
+        cleanedUp: 0,
+      };
+    }
+    this.backupRunning = true;
+    try {
+      return await this.backupService.runScheduledAndRetrySweep({
+        workerId: this.workerId,
+        lockTtlMs: this.backupLockTtlMs,
+      });
+    } catch (error) {
+      const reason =
+        error instanceof Error
+          ? sanitizeLogString(error.message)
+          : 'Backup sweep failure';
+      this.logger.warn('Backup worker sweep failed cleanly', {
+        workerId: this.workerId,
+        reason,
+      });
+      return {
+        scheduledCreated: 0,
+        claimed: 0,
+        completed: 0,
+        failed: 0,
+        cleanedUp: 0,
+      };
+    } finally {
+      this.backupRunning = false;
     }
   }
 }

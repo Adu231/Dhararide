@@ -10,6 +10,7 @@ import {
   adminDriverAvailabilityBodySchema,
   adminDriverReactivateBodySchema,
   adminDriverSuspendCompatBodySchema,
+  adminManualBackupBodySchema,
   adminModerateReviewBodySchema,
   adminRestoreBackupBodySchema,
   adminUpdateComplaintBodySchema,
@@ -144,15 +145,22 @@ export function createAdminPanelRouter(
   );
   router.delete('/push-notifications/:id', controller.deletePushNotification);
 
-  // Reports Export & Honest Backup Boundaries
+  // Reports Export & Encrypted Backup / Safe Restore
   router.get('/reports/export', controller.exportReports);
   router.get('/backups', controller.listBackups);
   router.get('/backups/schedule', controller.getBackupSchedule);
   router.get('/backups/audit-logs', controller.listBackupAuditLogs);
+  router.get('/backups/:backupId', controller.getBackupDetails);
   router.post(
     '/backups/manual',
     middleware.requireRecentStepUp,
+    validateBody(adminManualBackupBodySchema),
     controller.triggerManualBackup,
+  );
+  router.post(
+    '/backups/:backupId/verify',
+    middleware.requireRecentStepUp,
+    controller.verifyBackup,
   );
   router.get(
     '/backups/:backupId/download',

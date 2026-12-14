@@ -2,6 +2,8 @@ import { type Logger, sanitizeLogString } from '../../logs/logger';
 import { type AuthenticatedRequestContext } from '../../types/common';
 import { AppError } from '../../utils/appError';
 import { type CreateAppNotificationInput } from '../app/mobileApp.types';
+import { type BackupService } from '../backup/backup.service';
+import { type BackupSource } from '../backup/backup.types';
 import { type DriverService } from '../drivers/driver.service';
 import { type PushNotificationService } from '../notifications/pushNotification.service';
 import {
@@ -43,6 +45,7 @@ export class AdminService {
   private onSessionRevoked?: SessionRevocationHook;
   private readonly pushService?: PushNotificationService;
   private readonly userNotificationRecorder?: AdminUserNotificationRecorder;
+  private readonly backupService?: BackupService;
 
   constructor(options: {
     adminRepo: AdminRepository;
@@ -51,6 +54,7 @@ export class AdminService {
     onSessionRevoked?: SessionRevocationHook;
     pushService?: PushNotificationService;
     userNotificationRecorder?: AdminUserNotificationRecorder;
+    backupService?: BackupService;
   }) {
     this.adminRepo = options.adminRepo;
     this.driverService = options.driverService;
@@ -58,6 +62,7 @@ export class AdminService {
     this.onSessionRevoked = options.onSessionRevoked;
     this.pushService = options.pushService;
     this.userNotificationRecorder = options.userNotificationRecorder;
+    this.backupService = options.backupService;
   }
 
   private async notifyUserNonFatal(
@@ -667,10 +672,28 @@ export class AdminService {
   }
 
   public async listBackups(): Promise<BackupRecordDto[]> {
+    if (this.backupService?.isConfigured()) {
+      return this.backupService.listBackups();
+    }
     return this.adminRepo.listBackups();
   }
 
+  public async getBackupDetails(backupId: string): Promise<BackupRecordDto> {
+    if (this.backupService?.isConfigured()) {
+      return this.backupService.getBackupDetails(backupId);
+    }
+    const all = await this.adminRepo.listBackups();
+    const match = all.find((b) => b.id === backupId);
+    if (!match) {
+      throw new AppError('Backup record not found.', 404, 'BACKUP_NOT_FOUND');
+    }
+    return match;
+  }
+
   public async getBackupSchedule(): Promise<BackupScheduleConfigDto> {
+    if (this.backupService) {
+      return this.backupService.getBackupSchedule();
+    }
     return {
       enabled: false,
       cronExpression: '0 2 * * *',
@@ -679,12 +702,60 @@ export class AdminService {
   }
 
   public async listBackupAuditLogs(): Promise<BackupAuditLogDto[]> {
+    if (this.backupService?.isConfigured()) {
+      return this.backupService.listBackupAuditLogs();
+    }
     return this.adminRepo.listBackupAuditLogs();
+  }
+
+  public async triggerManualBackup(params: {
+    adminAuth: AuthenticatedRequestContext;
+    source?: BackupSource;
+    idempotencyKey?: string;
+  }): Promise<BackupRecordDto> {
+    if (!this.backupService?.isConfigured()) {
+      this.failUnsupportedBackupExecution('create');
+    }
+    return this.backupService.triggerManualBackup(params);
+  }
+
+  public async verifyBackup(params: {
+    adminAuth: AuthenticatedRequestContext;
+    backupId: string;
+  }): Promise<BackupRecordDto> {
+    if (!this.backupService?.isConfigured()) {
+      this.failUnsupportedBackupExecution('create');
+    }
+    const { job } = await this.backupService.verifyBackupIntegrity(params);
+    return this.backupService.getBackupDetails(job.id);
+  }
+
+  public async downloadBackup(params: {
+    adminAuth: AuthenticatedRequestContext;
+    backupId: string;
+  }): Promise<{ signedUrl: string; expiresInSeconds: number }> {
+    if (!this.backupService?.isConfigured()) {
+      this.failUnsupportedBackupExecution('download');
+    }
+    return this.backupService.getAuthorizedDownloadUrl(params);
+  }
+
+  public async restoreBackup(params: {
+    adminAuth: AuthenticatedRequestContext;
+    backupId: string;
+    confirmationPhrase: string;
+    dryRun?: boolean;
+    confirmDestructive?: boolean;
+  }) {
+    if (!this.backupService?.isConfigured()) {
+      this.failUnsupportedBackupExecution('restore');
+    }
+    return this.backupService.restoreBackup(params);
   }
 
   public failUnsupportedBackupExecution(operation: 'create' | 'download' | 'restore'): never {
     throw new AppError(
-      `Automated backup ${operation} is unavailable because encrypted backup snapshot tooling (MongoDB Atlas Snapshot API / mongodump + dedicated R2 backup bucket) is not configured in this phase.`,
+      `Automated backup ${operation} is unavailable because encrypted backup snapshot tooling (R2 backup bucket + BACKUP_ENCRYPTION_KEY + BACKUP_ENABLED=true) is not configured in this environment.`,
       503,
       'BACKUP_SYSTEM_NOT_CONFIGURED',
     );

@@ -153,9 +153,21 @@ export const adminReportExportQuerySchema = z.object({
   endDate: z.string().trim().regex(ISO_DATE_ONLY_REGEX).optional(),
 });
 
+export const adminManualBackupBodySchema = z
+  .object({
+    source: z
+      .enum(['profile_db', 'ride_db', 'kyc_documents'])
+      .default('profile_db'),
+    idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  })
+  .optional()
+  .default({});
+
 export const adminRestoreBackupBodySchema = z
   .object({
     confirmationPhrase: z.string().trim().min(3).max(120),
+    dryRun: z.boolean().optional(),
+    confirmDestructive: z.boolean().optional(),
   })
   .strict();
 

@@ -198,18 +198,39 @@ export interface BackupRecordDto {
   id: string;
   createdAt: string;
   type: 'manual' | 'scheduled';
+  source?: 'profile_db' | 'ride_db' | 'kyc_documents';
+  triggerType?: 'manual' | 'scheduled' | 'pre_restore_safety';
   sizeBytes: number;
   status: 'completed' | 'in_progress' | 'failed';
   storageProvider: string;
   encrypted: boolean;
   collectionsCount?: number;
+  plaintextSha256?: string;
+  ciphertextSha256?: string;
+  verificationStatus?: 'unverified' | 'verified' | 'corrupted' | 'missing';
+  verifiedAt?: string;
+  isLatestKnownGood?: boolean;
+  startedAt?: string;
+  completedAt?: string;
+  expiresAt?: string;
   errorMessage?: string;
+}
+
+export interface BackupScheduleSourceDto {
+  source: 'profile_db' | 'ride_db' | 'kyc_documents';
+  intervalHours: number;
+  lastRunAt?: string;
+  lastStatus?: 'completed' | 'in_progress' | 'failed';
+  nextRunAt?: string;
 }
 
 export interface BackupScheduleConfigDto {
   enabled: boolean;
   cronExpression: string;
   timezone: string;
+  retentionDays?: number;
+  retentionMinKeep?: number;
+  schedules?: BackupScheduleSourceDto[];
   lastRunAt?: string;
   lastStatus?: 'completed' | 'in_progress' | 'failed';
   nextRunAt?: string;
@@ -219,7 +240,10 @@ export interface BackupAuditLogDto {
   id: string;
   action:
     | 'backup_created'
+    | 'backup_verified'
+    | 'backup_cleaned_up'
     | 'backup_downloaded'
+    | 'restore_dry_run'
     | 'restore_initiated'
     | 'restore_completed'
     | 'restore_failed';

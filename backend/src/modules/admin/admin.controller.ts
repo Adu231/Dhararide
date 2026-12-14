@@ -1,5 +1,6 @@
 import { type NextFunction, type Request, type Response } from 'express';
 import { AppError } from '../../utils/appError';
+import { type BackupSource } from '../backup/backup.types';
 import { type DriverAvailability } from '../drivers/driver.types';
 import { type ReviewModerationStatus } from '../rides/ride.types';
 import { type AdminService } from './admin.service';
@@ -677,37 +678,106 @@ export class AdminController {
     }
   };
 
-  public readonly triggerManualBackup = (
-    _req: Request,
-    _res: Response,
+  public readonly getBackupDetails = async (
+    req: Request,
+    res: Response,
     next: NextFunction,
-  ): void => {
+  ): Promise<void> => {
     try {
-      this.adminService.failUnsupportedBackupExecution('create');
+      const backupId = req.params.backupId?.trim() ?? '';
+      const details = await this.adminService.getBackupDetails(backupId);
+      res.status(200).json(details);
     } catch (error) {
       next(error);
     }
   };
 
-  public readonly downloadBackup = (
-    _req: Request,
-    _res: Response,
+  public readonly triggerManualBackup = async (
+    req: Request,
+    res: Response,
     next: NextFunction,
-  ): void => {
+  ): Promise<void> => {
     try {
-      this.adminService.failUnsupportedBackupExecution('download');
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const body = (req.body ?? {}) as {
+        source?: BackupSource;
+        idempotencyKey?: string;
+      };
+      const idempotencyKey =
+        req.header('idempotency-key')?.trim() || body.idempotencyKey;
+      const created = await this.adminService.triggerManualBackup({
+        adminAuth: req.auth,
+        source: body.source,
+        idempotencyKey,
+      });
+      res.status(201).json(created);
     } catch (error) {
       next(error);
     }
   };
 
-  public readonly restoreBackup = (
-    _req: Request,
-    _res: Response,
+  public readonly verifyBackup = async (
+    req: Request,
+    res: Response,
     next: NextFunction,
-  ): void => {
+  ): Promise<void> => {
     try {
-      this.adminService.failUnsupportedBackupExecution('restore');
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const verified = await this.adminService.verifyBackup({
+        adminAuth: req.auth,
+        backupId: req.params.backupId?.trim() ?? '',
+      });
+      res.status(200).json(verified);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly downloadBackup = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const result = await this.adminService.downloadBackup({
+        adminAuth: req.auth,
+        backupId: req.params.backupId?.trim() ?? '',
+      });
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public readonly restoreBackup = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw new AppError('Authentication required.', 401, 'UNAUTHORIZED');
+      }
+      const body = req.body as {
+        confirmationPhrase: string;
+        dryRun?: boolean;
+        confirmDestructive?: boolean;
+      };
+      const result = await this.adminService.restoreBackup({
+        adminAuth: req.auth,
+        backupId: req.params.backupId?.trim() ?? '',
+        confirmationPhrase: body.confirmationPhrase,
+        dryRun: body.dryRun,
+        confirmDestructive: body.confirmDestructive,
+      });
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }
