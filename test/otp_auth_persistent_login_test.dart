@@ -292,13 +292,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       // Attempt 1 (incorrect OTP)
-      await tester.enterText(find.byType(TextField).last, '5678');
+      await tester.enterText(find.byType(TextField).last, 'abcdef');
       await tester.tap(find.text('Verify & Continue'));
       await tester.pumpAndSettle();
       expect(find.text('Incorrect OTP. 1 attempt(s) remaining.'), findsOneWidget);
 
       // Attempt 2 (retry limit exhausted)
-      await tester.enterText(find.byType(TextField).last, '9999');
+      await tester.enterText(find.byType(TextField).last, 'GHIJKL');
       await tester.tap(find.text('Verify & Continue'));
       await tester.pumpAndSettle();
       expect(

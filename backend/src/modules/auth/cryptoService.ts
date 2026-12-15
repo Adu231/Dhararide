@@ -4,6 +4,16 @@ import { AppError } from '../../utils/appError';
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 } as const;
 
+const OTP_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function generateAlphabeticOtp(length = 6): string {
+  let otp = '';
+  for (let i = 0; i < length; i += 1) {
+    otp += OTP_ALPHABET[crypto.randomInt(0, OTP_ALPHABET.length)];
+  }
+  return otp;
+}
+
 export function generateNumericOtp(digits: 4 | 6): string {
   const max = 10 ** digits;
   const value = crypto.randomInt(0, max);

@@ -182,8 +182,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         SnackBar(
           content: Text(
             strings.isMr
-                ? '+91 $phone वर ४-अंकी OTP पाठवला आहे'
-                : '4-digit OTP sent to +91 $phone',
+                ? '+91 $phone वर ६-अक्षरी OTP पाठवला आहे'
+                : '6-letter OTP sent to +91 $phone',
             style: const TextStyle(color: Colors.white),
           ),
           backgroundColor: AppColors.success,
@@ -194,7 +194,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _handleVerifyOtp() async {
-    final otp = _otpController.text.trim();
+    final otp = _otpController.text.trim().toUpperCase();
     final phone = _cleanPhone;
     final strings = ref.read(stringsProvider);
 
@@ -213,7 +213,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
 
-    if (!RegExp(r'^\d{4}$').hasMatch(otp)) {
+    if (!RegExp(r'^[A-Z]{6}$').hasMatch(otp)) {
       setState(() => _inlineError = strings.invalidOtpFormatError);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -577,11 +577,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(height: 12),
                         TextField(
                           controller: _otpController,
-                          keyboardType: TextInputType.number,
+                          keyboardType: TextInputType.text,
+                          textCapitalization: TextCapitalization.characters,
+                          autocorrect: false,
+                          enableSuggestions: false,
                           enabled: !_isLoading && !_otpExpired && !_isRetryLimitExhausted,
-                          maxLength: 4,
+                          maxLength: 6,
                           textAlign: TextAlign.center,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z]')),
+                            TextInputFormatter.withFunction(
+                              (oldValue, newValue) => newValue.copyWith(
+                                text: newValue.text.toUpperCase(),
+                              ),
+                            ),
+                          ],
                           onChanged: (_) {
                             if (_inlineError != null && !_otpExpired && !_isRetryLimitExhausted) {
                               setState(() => _inlineError = null);
@@ -590,15 +600,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 10,
+                            letterSpacing: 6,
                             color: onSurface,
                           ),
                           decoration: InputDecoration(
                             counterText: '',
-                            hintText: '••••',
+                            hintText: '••••••',
                             hintStyle: TextStyle(
                               color: context.textMutedAdaptive,
-                              letterSpacing: 10,
+                              letterSpacing: 6,
                             ),
                             filled: true,
                             fillColor: surfaceColor,

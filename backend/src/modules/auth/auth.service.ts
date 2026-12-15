@@ -11,7 +11,7 @@ import {
   type PublicUserDto,
 } from './auth.types';
 import {
-  generateNumericOtp,
+  generateAlphabeticOtp,
   generateOpaqueId,
   hashDeviceFingerprint,
   hashOtp,
@@ -196,7 +196,7 @@ export class AuthService {
     }
 
     const otpSecret = this.requireOtpSecret();
-    const otp = generateNumericOtp(4);
+    const otp = generateAlphabeticOtp(6);
     const otpHash = hashOtp(otpSecret, 'app_login', normalizedPhone, otp);
 
     const record: OtpRecord = {
@@ -634,7 +634,7 @@ export class AuthService {
 
     const challengeId = generateOpaqueId();
     const otpSecret = this.requireOtpSecret();
-    const otp = generateNumericOtp(6);
+    const otp = generateAlphabeticOtp(6);
     const now = Date.now();
 
     const record: OtpRecord = {
@@ -736,7 +736,7 @@ export class AuthService {
     }
 
     const otpSecret = this.requireOtpSecret();
-    const otp = generateNumericOtp(6);
+    const otp = generateAlphabeticOtp(6);
     const updatedRecord: OtpRecord = {
       ...existing,
       otpHash: hashOtp(otpSecret, payload.purpose, payload.cid, otp),
@@ -917,7 +917,7 @@ export class AuthService {
 
     const challengeId = generateOpaqueId();
     const otpSecret = this.requireOtpSecret();
-    const otp = generateNumericOtp(6);
+    const otp = generateAlphabeticOtp(6);
     const now = Date.now();
     const deviceHash =
       hashDeviceFingerprint(params.deviceFingerprint) ?? params.auth.deviceHash;

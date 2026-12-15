@@ -70,7 +70,7 @@ class AppStrings {
   String get verifyOtp => isMr ? 'OTP सत्यापित करा' : 'Verify OTP';
   String get verify => isMr ? 'सत्यापित करा' : 'Verify';
   String get enterOtpPrompt => isMr ? 'नोंदणीसाठी मोबाईल OTP प्रविष्ट करा' : 'Enter mobile OTP for verification';
-  String get otpCodeLabel => isMr ? '४-अंकी OTP कोड' : '4-digit OTP Code';
+  String get otpCodeLabel => isMr ? '६-अक्षरी OTP कोड' : '6-letter OTP Code';
   String get confirmOtp => isMr ? 'OTP खात्री करा' : 'Confirm OTP';
   String get requiredDocumentsTitle => isMr ? 'आवश्यक पडताळणी कागदपत्रे (६)' : 'Required Verification Documents (6)';
   String get camera => isMr ? 'कॅमेरा' : 'Camera';
@@ -114,13 +114,13 @@ class AppStrings {
   String get enterMobilePrompt => isMr ? 'सुरू करण्यासाठी तुमचा मोबाईल नंबर प्रविष्ट करा' : 'Enter your mobile number to get started';
   String get continueText => isMr ? 'पुढे चालू ठेवा' : 'Continue';
   String get enterOtpTitle => isMr ? 'OTP पडताळणी' : 'OTP Verification';
-  String get otpSentToNotice => isMr ? 'या नंबरवर OTP पाठवला आहे' : 'Enter 4-digit OTP sent to';
+  String get otpSentToNotice => isMr ? 'या नंबरवर OTP पाठवला आहे' : 'Enter 6-letter OTP sent to';
   String get verifyAndContinue => isMr ? 'पडताळणी करा आणि पुढे जा' : 'Verify & Continue';
   String get resendOtpText => isMr ? 'OTP पुन्हा पाठवा' : 'Resend OTP';
   String resendOtpIn(int seconds) =>
       isMr ? 'OTP पुन्हा पाठवा (${seconds}s)' : 'Resend OTP (${seconds}s)';
   String get invalidOtpFormatError =>
-      isMr ? 'कृपया वैध ४-अंकी OTP प्रविष्ट करा' : 'Please enter a valid 4-digit OTP';
+      isMr ? 'कृपया वैध ६-अक्षरी OTP (A-Z) प्रविष्ट करा' : 'Please enter a valid 6-letter OTP (A-Z)';
   String get otpExpiredError => isMr
       ? 'OTP ची मुदत संपली आहे. कृपया नवीन OTP पुन्हा पाठवा.'
       : 'OTP has expired. Please request a new OTP.';

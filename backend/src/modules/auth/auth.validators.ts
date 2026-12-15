@@ -12,7 +12,7 @@ export const verifyAppOtpBodySchema = z
     otp: z
       .string()
       .trim()
-      .regex(/^\d{4}$/, 'OTP must be a 4-digit numeric code'),
+      .regex(/^[A-Z]{6}$/, 'OTP must be a 6-letter uppercase code (A-Z)'),
     deviceFingerprint: z.string().trim().min(4).max(256).optional(),
   })
   .strict();
@@ -57,7 +57,7 @@ export const adminVerifyOtpBodySchema = z
     otp: z
       .string()
       .trim()
-      .regex(/^\d{6}$/, 'Admin 2FA OTP must be a 6-digit numeric code'),
+      .regex(/^[A-Z]{6}$/, 'Admin 2FA OTP must be a 6-letter uppercase code (A-Z)'),
     deviceFingerprint: z.string().trim().min(4).max(256).optional(),
   })
   .strict();
@@ -81,7 +81,7 @@ export const adminStepUpVerifyBodySchema = z
     otp: z
       .string()
       .trim()
-      .regex(/^\d{6}$/, 'Verification OTP must be a 6-digit numeric code'),
+      .regex(/^[A-Z]{6}$/, 'Verification OTP must be a 6-letter uppercase code (A-Z)'),
     deviceFingerprint: z.string().trim().min(4).max(256).optional(),
   })
   .strict();

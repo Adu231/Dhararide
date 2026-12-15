@@ -1717,8 +1717,8 @@ class _RegisterOtpSheetState extends ConsumerState<_RegisterOtpSheet> {
       return;
     }
 
-    final otp = _otpController.text.trim();
-    if (!RegExp(r'^\d{4}$').hasMatch(otp)) {
+    final otp = _otpController.text.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z]{6}$').hasMatch(otp)) {
       setState(() => _inlineError = strings.invalidOtpFormatError);
       return;
     }
@@ -1973,11 +1973,21 @@ class _RegisterOtpSheetState extends ConsumerState<_RegisterOtpSheet> {
               if (!_isUnavailable) ...[
                 TextField(
                   controller: _otpController,
-                  keyboardType: TextInputType.number,
+                  keyboardType: TextInputType.text,
+                  textCapitalization: TextCapitalization.characters,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   enabled: canEditOtp,
-                  maxLength: 4,
+                  maxLength: 6,
                   textAlign: TextAlign.center,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z]')),
+                    TextInputFormatter.withFunction(
+                      (oldValue, newValue) => newValue.copyWith(
+                        text: newValue.text.toUpperCase(),
+                      ),
+                    ),
+                  ],
                   onChanged: (_) {
                     if (_inlineError != null &&
                         !_otpExpired &&
@@ -1988,15 +1998,15 @@ class _RegisterOtpSheetState extends ConsumerState<_RegisterOtpSheet> {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
-                    letterSpacing: 8,
+                    letterSpacing: 6,
                     color: context.textPrimaryAdaptive,
                   ),
                   decoration: InputDecoration(
                     counterText: '',
-                    hintText: '••••',
+                    hintText: '••••••',
                     hintStyle: TextStyle(
                       color: context.textMutedAdaptive,
-                      letterSpacing: 8,
+                      letterSpacing: 6,
                     ),
                     filled: true,
                     fillColor: context.elevatedAdaptive,

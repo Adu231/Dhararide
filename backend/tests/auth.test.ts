@@ -482,7 +482,7 @@ test('OTP generation is hashed in Redis, enforces 30s resend cooldown, 5 max att
     assert.equal(sendJson.maxAttempts, 5);
 
     const capturedOtp = sms.lastOtp;
-    assert.match(capturedOtp, /^\d{4}$/);
+    assert.match(capturedOtp, /^[A-Z]{6}$/);
 
     // Plaintext OTP or raw phone must not appear in Redis keys or stored JSON
     for (const key of redis.dumpKeys()) {
@@ -503,7 +503,7 @@ test('OTP generation is hashed in Redis, enforces 30s resend cooldown, 5 max att
     assert.equal(cooldownBody.code, 'OTP_RESEND_COOLDOWN');
 
     // 3. Exhaust 5 failed attempts
-    const wrongOtp = capturedOtp === '0000' ? '9999' : '0000';
+    const wrongOtp = capturedOtp === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA';
     for (let i = 1; i <= 4; i++) {
       const failRes = await fetch(`${srv.baseUrl}/api/v1/app/auth/otp/verify`, {
         method: 'POST',
@@ -934,7 +934,7 @@ test('Admin login requires mandatory 2FA, detects new device, sets secure cookie
     };
     assert.equal(challenge.mode, 'live_backend');
     assert.equal(challenge.isNewDevice, true);
-    assert.match(sms.lastOtp, /^\d{6}$/);
+    assert.match(sms.lastOtp, /^[A-Z]{6}$/);
 
     // Device mismatch during OTP verification must be rejected
     const mismatchRes = await fetch(`${srv.baseUrl}/api/admin/auth/verify-otp`, {

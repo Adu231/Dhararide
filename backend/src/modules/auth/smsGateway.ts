@@ -85,6 +85,7 @@ export class HttpSmsGatewayAdapter implements SmsGatewayAdapter {
   }
 
   private static formatOtpMessage(input: SmsOtpDispatchInput): string {
+    // Uppercase alphabetic OTPs ([A-Z]{6}) are transmitted verbatim; SIM operator/provider must support alphabetic OTP content.
     const ttlMinutes = Math.max(1, Math.ceil(input.ttlSeconds / 60));
     return `Your DharRide verification code is: ${input.otp}. Valid for ${ttlMinutes} minute${ttlMinutes === 1 ? '' : 's'}. Do not share this code.`;
   }
