@@ -26,6 +26,9 @@ export interface EnvConfig {
   otpMaxAttempts: number;
   adminStepUpTtlSeconds: number;
   smsGatewayEnabled: boolean;
+  smsgateBaseUrl?: string;
+  smsgateDispatchSecret?: string;
+  smsgateTimeoutMs: number;
   cookieSecure?: boolean;
   r2AccountId?: string;
   r2BucketKyc?: string;
@@ -169,6 +172,29 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value?.trim().toLowerCase() === 'true'),
+  SMSGATE_BASE_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .url('SMSGATE_BASE_URL must be a valid URL')
+      .refine((url) => !url.includes('<your-smsgate-host>'), {
+        message: 'SMSGATE_BASE_URL must not contain template placeholders',
+      })
+      .transform((url) => url.replace(/\/+$/, ''))
+      .optional(),
+  ),
+  SMSGATE_DISPATCH_SECRET: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .refine((value) => !value.includes('<replace-with'), {
+        message: 'SMSGATE_DISPATCH_SECRET must not contain template placeholders',
+      })
+      .optional(),
+  ),
+  SMSGATE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   COOKIE_SECURE: z
     .string()
     .optional()
@@ -391,6 +417,19 @@ export function parseEnvConfig(
     );
   }
 
+  if (data.SMS_GATEWAY_ENABLED) {
+    if (!data.SMSGATE_BASE_URL || !data.SMSGATE_DISPATCH_SECRET) {
+      throw new Error(
+        'Invalid environment configuration: SMS_GATEWAY_ENABLED=true requires SMSGATE_BASE_URL and SMSGATE_DISPATCH_SECRET',
+      );
+    }
+    if (data.NODE_ENV === 'production' && !data.SMSGATE_BASE_URL.startsWith('https://')) {
+      throw new Error(
+        'Invalid environment configuration: SMSGATE_BASE_URL must use https:// in production',
+      );
+    }
+  }
+
   const requireInfra = options.requireInfrastructure ?? data.NODE_ENV === 'production';
   if (requireInfra) {
     const missing: string[] = [];
@@ -434,6 +473,9 @@ export function parseEnvConfig(
     otpMaxAttempts: data.OTP_MAX_ATTEMPTS,
     adminStepUpTtlSeconds: data.ADMIN_STEP_UP_TTL_SECONDS,
     smsGatewayEnabled: data.SMS_GATEWAY_ENABLED,
+    smsgateBaseUrl: data.SMSGATE_BASE_URL,
+    smsgateDispatchSecret: data.SMSGATE_DISPATCH_SECRET,
+    smsgateTimeoutMs: data.SMSGATE_TIMEOUT_MS,
     cookieSecure: data.NODE_ENV === 'production' ? true : (data.COOKIE_SECURE ?? false),
     r2AccountId: data.R2_ACCOUNT_ID,
     r2BucketKyc: data.R2_BUCKET_KYC,

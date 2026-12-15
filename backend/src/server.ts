@@ -6,7 +6,7 @@ import { createLogger, sanitizeLogString } from './logs/logger';
 import { createAuthModule } from './modules/auth';
 import { MongooseAuthRepository } from './modules/auth/auth.repository';
 import { RedisOtpStore } from './modules/auth/otpRedisStore';
-import { UnconfiguredSmsGatewayAdapter } from './modules/auth/smsGateway';
+import { createSmsGatewayFromConfig } from './modules/auth/smsGateway';
 import { createDriverModule } from './modules/drivers';
 import { MongooseDriverRepository } from './modules/drivers/driver.repository';
 import { createAdminPanelModule } from './modules/admin';
@@ -65,7 +65,13 @@ async function bootstrap(): Promise<void> {
     logger,
     authRepo,
     otpStore,
-    smsGateway: new UnconfiguredSmsGatewayAdapter(),
+    smsGateway: createSmsGatewayFromConfig({
+      smsGatewayEnabled: env.smsGatewayEnabled,
+      smsgateBaseUrl: env.smsgateBaseUrl,
+      smsgateDispatchSecret: env.smsgateDispatchSecret,
+      smsgateTimeoutMs: env.smsgateTimeoutMs,
+      logger,
+    }),
   });
 
   const driverRepo = new MongooseDriverRepository(() =>
