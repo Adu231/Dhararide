@@ -16,7 +16,7 @@ serviceAccount*.json
 firebase-credentials*.json
 
 # Runtime logs
-logs/
+/logs/
 *.log
 
 # Test coverage and temp outputs
