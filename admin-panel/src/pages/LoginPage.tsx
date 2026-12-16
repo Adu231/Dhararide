@@ -75,12 +75,12 @@ const LOGIN_COPY: Record<LoginLanguage, LoginStrings> = {
     expiresInLabel: 'Expires in:',
     expiredBadge: 'OTP Expired',
     attemptsLabel: 'Attempts:',
-    otpInputLabel: '6-Digit SMS OTP',
-    otpPlaceholder: 'Enter 6-digit OTP',
+    otpInputLabel: '6-Letter SMS OTP',
+    otpPlaceholder: 'Enter 6-letter OTP (A-Z)',
     otpHelpNote:
       'Mandatory 2FA: Fresh OTP is required on every login. Device trust/skip is disabled.',
     invalidOtpLengthError:
-      'Enter the 6-digit SMS OTP sent to your registered mobile number.',
+      'Enter the 6-letter uppercase SMS OTP sent to your registered mobile number.',
     otpExpiredError: 'This OTP has expired. Please request a fresh SMS OTP.',
     otpRetryExhaustedError:
       'Maximum verification attempts reached. Please go back or request a new OTP.',
@@ -116,12 +116,12 @@ const LOGIN_COPY: Record<LoginLanguage, LoginStrings> = {
     expiresInLabel: 'मुदत शिल्लक:',
     expiredBadge: 'OTP मुदत संपली',
     attemptsLabel: 'प्रयत्न:',
-    otpInputLabel: '६-अंकी SMS OTP',
-    otpPlaceholder: '६-अंकी OTP प्रविष्ट करा',
+    otpInputLabel: '६-अक्षरी SMS OTP',
+    otpPlaceholder: '६-अक्षरी OTP (A-Z) प्रविष्ट करा',
     otpHelpNote:
       'अनिवार्य 2FA: प्रत्येक लॉगिनसाठी नवीन OTP आवश्यक आहे. डिव्हाइस सेव्ह पर्याय बंद आहे.',
     invalidOtpLengthError:
-      'तुमच्या नोंदणीकृत मोबाईलवर पाठवलेला ६-अंकी SMS OTP प्रविष्ट करा.',
+      'तुमच्या नोंदणीकृत मोबाईलवर पाठवलेला ६-अक्षरी SMS OTP प्रविष्ट करा.',
     otpExpiredError: 'OTP ची मुदत संपली आहे. कृपया नवीन SMS OTP मागवा.',
     otpRetryExhaustedError:
       'OTP प्रयत्नांची कमाल मर्यादा संपली आहे. कृपया मागे जा किंवा नवीन OTP पाठवा.',
@@ -224,14 +224,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
       setError(t.otpRetryExhaustedError);
       return;
     }
-    if (otp.trim().length < 6) {
+    const normalizedOtp = otp.trim().toUpperCase();
+    if (!/^[A-Z]{6}$/.test(normalizedOtp)) {
       setError(t.invalidOtpLengthError);
       return;
     }
 
     setLoading(true);
     try {
-      await verifyLoginOtp(challenge.challengeToken, otp.trim());
+      await verifyLoginOtp(challenge.challengeToken, normalizedOtp);
       navigate('/', { replace: true });
     } catch (err) {
       const nextAttempts = attemptsUsed + 1;
@@ -431,11 +432,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ language = 'en' }) => {
                 <KeyRound className="w-4 h-4 text-gray-400 dark:text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  inputMode="numeric"
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  autoComplete="one-time-code"
+                  spellCheck={false}
                   maxLength={6}
                   value={otp}
                   disabled={loading || isOtpExpired || isMaxAttemptsReached}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) =>
+                    setOtp(
+                      e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z]/g, '')
+                        .slice(0, 6)
+                    )
+                  }
                   placeholder={t.otpPlaceholder}
                   className="w-full pl-10 pr-4 py-2.5 text-sm tracking-widest font-bold rounded-xl border border-gray-200 dark:border-[#333333] bg-white dark:bg-[#262626] text-[#111111] dark:text-white placeholder:text-gray-400 dark:placeholder:text-[#8E8E8E] focus:outline-none focus:border-[#111111] dark:focus:border-[#FFC107] disabled:opacity-60"
                 />
