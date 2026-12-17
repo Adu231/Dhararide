@@ -351,7 +351,7 @@ export class MongooseDriverRepository implements DriverRepository {
     const updated = await DriverProfile.findOneAndUpdate(
       { _id: driverId, userId: new Types.ObjectId(userId) },
       { $set: { name: cleanName } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -381,7 +381,7 @@ export class MongooseDriverRepository implements DriverRepository {
         isSuspended: false,
       },
       { $set: { availability } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -452,7 +452,7 @@ export class MongooseDriverRepository implements DriverRepository {
           submittedAt: now,
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     ).exec();
 
     await KycAuditLog.create({
@@ -497,7 +497,7 @@ export class MongooseDriverRepository implements DriverRepository {
         },
         $unset: { rejectionReason: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updatedDriver) {
@@ -565,7 +565,7 @@ export class MongooseDriverRepository implements DriverRepository {
         $set: { verificationStatus: 'approved' },
         $unset: { rejectionReason: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -624,7 +624,7 @@ export class MongooseDriverRepository implements DriverRepository {
           availability: 'offline',
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -678,7 +678,7 @@ export class MongooseDriverRepository implements DriverRepository {
           rejectionReason: params.reason.trim(),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -768,7 +768,7 @@ export class MongooseDriverRepository implements DriverRepository {
         },
         $unset: { rejectionReason: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {

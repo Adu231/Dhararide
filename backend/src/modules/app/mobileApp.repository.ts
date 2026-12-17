@@ -335,7 +335,7 @@ export class MongooseMobileAppRepository implements MobileAppRepository {
     const updated = await UserNotification.findOneAndUpdate(
       { _id: new Types.ObjectId(params.notificationId), userId: params.userId },
       { $set: { isRead: true, readAt: new Date() } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (updated) {
@@ -379,7 +379,7 @@ export class MongooseMobileAppRepository implements MobileAppRepository {
         $set: patch,
         $setOnInsert: { userId },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     ).exec();
     return mapSettingsDoc(doc);
   }

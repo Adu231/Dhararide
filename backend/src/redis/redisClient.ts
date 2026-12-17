@@ -171,6 +171,7 @@ export class RedisClientManager {
 
       this.status = 'connected';
       this.message = 'Connected';
+      this.logger.info('Upstash Redis connected', { latencyMs });
       return {
         name: 'redis',
         label: 'Upstash Redis',

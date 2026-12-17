@@ -358,7 +358,7 @@ export class MongooseBackupRepository implements BackupRepository {
             lockedBy: params.workerId,
           },
         },
-        { sort: { createdAt: 1 }, new: true },
+        { sort: { createdAt: 1 }, returnDocument: 'after' },
       ).exec();
       if (!doc) break;
       claimed.push(mapBackupDoc(doc));
@@ -406,7 +406,7 @@ export class MongooseBackupRepository implements BackupRepository {
         },
         $inc: { attempts: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (doc && doc.source) {
@@ -449,7 +449,7 @@ export class MongooseBackupRepository implements BackupRepository {
           ...(params.nextRetryAt ? {} : { nextRetryAt: 1 }),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
     return doc ? mapBackupDoc(doc) : null;
   }
@@ -476,7 +476,7 @@ export class MongooseBackupRepository implements BackupRepository {
         },
         ...(params.errorMessage ? {} : { $unset: { errorMessage: 1 } }),
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
     return doc ? mapBackupDoc(doc) : null;
   }
@@ -557,7 +557,7 @@ export class MongooseBackupRepository implements BackupRepository {
         isRestoring: { $ne: true },
       },
       { $set: { isRestoring: true } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!lockedBackup) {
@@ -620,7 +620,7 @@ export class MongooseBackupRepository implements BackupRepository {
           completedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     return doc ? mapRestoreDoc(doc) : null;

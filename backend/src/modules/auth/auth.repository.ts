@@ -398,7 +398,7 @@ export class MongooseAuthRepository implements AuthRepository {
     const doc = await User.findOneAndUpdate(
       { _id: new Types.ObjectId(params.userId) },
       { $set: setFields },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
     if (!doc) {
       return null;

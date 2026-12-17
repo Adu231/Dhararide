@@ -292,7 +292,7 @@ export class MongoosePushNotificationRepository implements PushNotificationRepos
         },
         $unset: { invalidatedAt: 1, invalidationReason: 1 },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     ).exec();
 
     return mapDevicePublicDto(doc);
@@ -534,7 +534,7 @@ export class MongoosePushNotificationRepository implements PushNotificationRepos
         },
         {
           sort: { nextRetryAt: 1, createdAt: 1 },
-          new: true,
+          returnDocument: 'after',
         },
       ).exec();
       if (!doc) break;
@@ -582,7 +582,7 @@ export class MongoosePushNotificationRepository implements PushNotificationRepos
           ...(params.lastError ? {} : { lastError: 1 }),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     return doc ? mapPushJobDoc(doc) : null;
@@ -607,7 +607,7 @@ export class MongoosePushNotificationRepository implements PushNotificationRepos
         {
           $set: { status: 'sending' },
         },
-        { sort: { scheduledFor: 1, createdAt: 1 }, new: true },
+        { sort: { scheduledFor: 1, createdAt: 1 }, returnDocument: 'after' },
       ).exec();
       if (!doc) break;
       claimed.push({

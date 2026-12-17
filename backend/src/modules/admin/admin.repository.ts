@@ -493,7 +493,7 @@ export class MongooseAdminRepository implements AdminRepository {
             $set: { isSuspended: false },
             $unset: { suspensionReason: 1 },
           },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -727,7 +727,7 @@ export class MongooseAdminRepository implements AdminRepository {
           reviewModeratedBy: params.adminUserId,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -802,7 +802,7 @@ export class MongooseAdminRepository implements AdminRepository {
           updatedByAdminId: params.adminUserId,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
@@ -994,7 +994,7 @@ export class MongooseAdminRepository implements AdminRepository {
           updatedByAdminId: params.adminUserId,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     ).exec();
 
     return {

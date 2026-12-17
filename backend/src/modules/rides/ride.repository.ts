@@ -719,7 +719,7 @@ export class MongooseRideRepository implements RideRepository {
         driverIds: params.driverId,
       },
       { $addToSet: { declinedDriverIds: params.driverId } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
     return updated ? mapBatchDoc(updated) : null;
   }
@@ -738,7 +738,7 @@ export class MongooseRideRepository implements RideRepository {
         $set: { status: 'no_driver_available' },
         $unset: { activeBatchId: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (updated) {
@@ -789,7 +789,7 @@ export class MongooseRideRepository implements RideRepository {
           acceptedDriverId: params.driver.driverId,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!batchUpdated) {
@@ -861,7 +861,7 @@ export class MongooseRideRepository implements RideRepository {
           },
           $unset: { activeBatchId: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       ).exec();
     } catch (error) {
       await RideAssignment.deleteOne({
@@ -931,7 +931,7 @@ export class MongooseRideRepository implements RideRepository {
           arrivedAt: params.arrivedAt,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (updated) {
@@ -970,7 +970,7 @@ export class MongooseRideRepository implements RideRepository {
         },
         $unset: { arrivalCodeHash: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     return updated ? mapRideDoc(updated) : null;
@@ -999,7 +999,7 @@ export class MongooseRideRepository implements RideRepository {
           startedAt: params.startedAt,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (updated) {
@@ -1037,7 +1037,7 @@ export class MongooseRideRepository implements RideRepository {
           completedAt: params.completedAt,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (updated) {
@@ -1124,7 +1124,7 @@ export class MongooseRideRepository implements RideRepository {
         },
         {
           sort: { nextRetryAt: 1, updatedAt: 1 },
-          new: true,
+          returnDocument: 'after',
         },
       ).exec();
 
@@ -1223,7 +1223,7 @@ export class MongooseRideRepository implements RideRepository {
         },
         $unset: { activeBatchId: 1, arrivalCodeHash: 1 },
       },
-      { new: false },
+      { returnDocument: 'before' },
     ).exec();
 
     if (!beforeDoc) {
@@ -1319,7 +1319,7 @@ export class MongooseRideRepository implements RideRepository {
           reviewModerationStatus: 'visible',
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
 
     if (!updated) {
