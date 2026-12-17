@@ -1203,8 +1203,8 @@ export class MongooseRideRepository implements RideRepository {
 
     const cancellableStatuses =
       params.actorRole === 'customer'
-        ? ['searching', 'driver_assigned', 'driver_arriving', 'driver_arrived']
-        : ['driver_assigned', 'driver_arriving', 'driver_arrived'];
+        ? (['searching', 'driver_assigned', 'driver_arriving', 'driver_arrived'] as const)
+        : (['driver_assigned', 'driver_arriving', 'driver_arrived'] as const);
 
     const beforeDoc = await Ride.findOneAndUpdate(
       {

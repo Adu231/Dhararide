@@ -64,9 +64,7 @@ export const updateDriverAvailabilityBodySchema = z
 export const resubmitKycBodySchema = z
   .object({
     documentConsentGiven: z.literal(true, {
-      errorMap: () => ({
-        message: 'Explicit KYC document verification consent is required.',
-      }),
+      message: 'Explicit KYC document verification consent is required.',
     }),
   })
   .strict();

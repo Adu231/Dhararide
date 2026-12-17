@@ -6,7 +6,7 @@
   "type": "commonjs",
   "main": "dist/server.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -24,9 +24,9 @@
     "firebase-admin": "^14.6.0",
     "h3-js": "^4.5.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.9.5",
+    "mongoose": "^9.13.6",
     "socket.io": "^4.8.4",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

@@ -161,7 +161,7 @@ export const adminManualBackupBodySchema = z
     idempotencyKey: z.string().trim().min(8).max(128).optional(),
   })
   .optional()
-  .default({});
+  .default({ source: 'profile_db' });
 
 export const adminRestoreBackupBodySchema = z
   .object({

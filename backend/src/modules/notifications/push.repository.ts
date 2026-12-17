@@ -421,10 +421,10 @@ export class MongoosePushNotificationRepository implements PushNotificationRepos
 
     const roleFilter =
       params.targetAudience === 'customers'
-        ? 'customer'
+        ? ('customer' as const)
         : params.targetAudience === 'drivers'
-          ? 'driver'
-          : { $in: ['customer', 'driver'] };
+          ? ('driver' as const)
+          : { $in: ['customer', 'driver'] as const };
 
     const docs = await User.find(
       {
