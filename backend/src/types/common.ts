@@ -25,6 +25,7 @@ export interface ApiErrorResponse {
   success: false;
   message: string;
   code: string;
+  retryAfterSeconds?: number;
   requestId?: string;
 }
 

@@ -20,6 +20,7 @@ class CurrentUserNotifier extends Notifier<UserModel?> {
     String? accessToken,
     String? refreshToken,
     DateTime? expiresAt,
+    DateTime? refreshExpiresAt,
     bool persist = true,
   }) {
     state = user;
@@ -33,6 +34,7 @@ class CurrentUserNotifier extends Notifier<UserModel?> {
         token: trimmedToken,
         refreshToken: refreshToken,
         expiresAt: expiresAt,
+        refreshExpiresAt: refreshExpiresAt,
       );
     } else {
       sessionService.saveUserProfile(user);

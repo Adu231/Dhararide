@@ -104,7 +104,13 @@ export class AuthService {
       windowSeconds,
     );
     if (!result.allowed) {
-      throw new AppError(errorMessage, 429, 'RATE_LIMIT_EXCEEDED');
+      throw new AppError(
+        errorMessage,
+        429,
+        'RATE_LIMIT_EXCEEDED',
+        true,
+        result.retryAfterSeconds,
+      );
     }
   }
 
@@ -169,23 +175,6 @@ export class AuthService {
       900,
       'Too many OTP requests from this network. Please try again later.',
     );
-    await this.enforceRateLimit(
-      'otp_send_phone',
-      normalizedPhone,
-      5,
-      900,
-      'Maximum OTP requests reached for this number. Please try again later.',
-    );
-
-    const existing = await this.otpStore.getOtpRecord('app_login', normalizedPhone);
-    const now = Date.now();
-    if (existing && now < existing.resendAvailableAtMs) {
-      throw new AppError(
-        'Please wait for the resend cooldown before requesting a new OTP.',
-        429,
-        'OTP_RESEND_COOLDOWN',
-      );
-    }
 
     if (!this.smsGateway.isConfigured) {
       throw new AppError(
@@ -195,6 +184,61 @@ export class AuthService {
       );
     }
 
+    let lockToken: string | undefined;
+    if (this.otpStore.acquireOtpCooldownLock) {
+      const lock = await this.otpStore.acquireOtpCooldownLock(
+        'app_login',
+        normalizedPhone,
+        this.policy.otpResendCooldownSeconds,
+      );
+      if (!lock.acquired) {
+        throw new AppError(
+          `Please wait ${lock.retryAfterSeconds} second(s) before requesting a new OTP.`,
+          429,
+          'OTP_RESEND_COOLDOWN',
+          true,
+          lock.retryAfterSeconds,
+        );
+      }
+      lockToken = lock.lockToken;
+    } else {
+      const existing = await this.otpStore.getOtpRecord('app_login', normalizedPhone);
+      const now = Date.now();
+      if (existing && now < existing.resendAvailableAtMs) {
+        const remaining = Math.max(
+          1,
+          Math.ceil((existing.resendAvailableAtMs - now) / 1000),
+        );
+        throw new AppError(
+          `Please wait ${remaining} second(s) before requesting a new OTP.`,
+          429,
+          'OTP_RESEND_COOLDOWN',
+          true,
+          remaining,
+        );
+      }
+    }
+
+    try {
+      await this.enforceRateLimit(
+        'otp_send_phone',
+        normalizedPhone,
+        5,
+        900,
+        'Maximum OTP requests reached for this number. Please try again later.',
+      );
+    } catch (rateLimitError) {
+      if (lockToken) {
+        await this.otpStore.releaseOtpCooldownLock?.(
+          'app_login',
+          normalizedPhone,
+          lockToken,
+        );
+      }
+      throw rateLimitError;
+    }
+
+    const now = Date.now();
     const otpSecret = this.requireOtpSecret();
     const otp = generateAlphabeticOtp(6);
     const otpHash = hashOtp(otpSecret, 'app_login', normalizedPhone, otp);
@@ -228,6 +272,20 @@ export class AuthService {
       }
     } catch (error) {
       await this.otpStore.deleteOtpRecord('app_login', normalizedPhone);
+      const isAmbiguousOutcome =
+        error instanceof AppError &&
+        (error.code === 'SMS_DISPATCH_TIMEOUT' ||
+          error.code === 'SMS_DISPATCH_AMBIGUOUS');
+      if (!isAmbiguousOutcome) {
+        if (lockToken) {
+          await this.otpStore.releaseOtpCooldownLock?.(
+            'app_login',
+            normalizedPhone,
+            lockToken,
+          );
+        }
+        await this.otpStore.refundRateLimitSlot?.('otp_send_phone', normalizedPhone);
+      }
       throw error;
     }
 

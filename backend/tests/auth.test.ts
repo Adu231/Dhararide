@@ -64,8 +64,11 @@ class InMemoryRedisCommandClient implements RedisCommandClient {
   public async set(
     key: string,
     value: string,
-    options?: { ex?: number },
+    options?: { ex?: number; nx?: boolean },
   ): Promise<string | null> {
+    if (options?.nx && this.getValidEntry(key) !== undefined) {
+      return null;
+    }
     const expiresAtMs =
       options?.ex !== undefined ? this.now() + options.ex * 1000 : undefined;
     this.store.set(key, { value, expiresAtMs });
@@ -332,7 +335,7 @@ function createAuthTestEnv(overrides: Partial<EnvConfig> = {}): EnvConfig {
     accessTokenTtlSeconds: 900,
     refreshTokenTtlSeconds: 2592000,
     otpTtlSeconds: 120,
-    otpResendCooldownSeconds: 30,
+    otpResendCooldownSeconds: 40,
     otpMaxAttempts: 5,
     adminStepUpTtlSeconds: 900,
     smsGatewayEnabled: false,
@@ -478,7 +481,7 @@ test('OTP generation is hashed in Redis, enforces 30s resend cooldown, 5 max att
     };
     assert.equal(sendJson.otp, undefined);
     assert.equal(sendJson.otpExpiresInSeconds, 120);
-    assert.equal(sendJson.resendCooldownSeconds, 30);
+    assert.equal(sendJson.resendCooldownSeconds, 40);
     assert.equal(sendJson.maxAttempts, 5);
 
     const capturedOtp = sms.lastOtp;
@@ -524,8 +527,8 @@ test('OTP generation is hashed in Redis, enforces 30s resend cooldown, 5 max att
     const limitBody = (await fifthFail.json()) as { code: string };
     assert.equal(limitBody.code, 'OTP_MAX_ATTEMPTS_EXCEEDED');
 
-    // 4. Advance clock past 30s cooldown, send fresh OTP, expire after 120s
-    redis.nowOffsetMs += 31_000;
+    // 4. Advance clock past 40s cooldown, send fresh OTP, expire after 120s
+    redis.nowOffsetMs += 41_000;
     const secondSend = await fetch(`${srv.baseUrl}/api/v1/app/auth/otp/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

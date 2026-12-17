@@ -760,6 +760,7 @@ class ApiClient {
   ApiException _buildHttpException(int status, String rawBody) {
     String? serverMessage;
     String? errorCode;
+    int? retryAfterSeconds;
 
     if (rawBody.trim().isNotEmpty) {
       try {
@@ -772,6 +773,10 @@ class ApiClient {
           final code = decoded['code'] ?? decoded['errorCode'];
           if (code is String && code.trim().isNotEmpty) {
             errorCode = code.trim();
+          }
+          final retryAfter = decoded['retryAfterSeconds'];
+          if (retryAfter is num && retryAfter > 0) {
+            retryAfterSeconds = retryAfter.ceil();
           }
         }
       } catch (_) {
@@ -821,6 +826,7 @@ class ApiClient {
         type: ApiErrorType.clientError,
         statusCode: status,
         errorCode: errorCode,
+        retryAfterSeconds: retryAfterSeconds,
         message: serverMessage ?? 'Request failed ($status).',
       );
     }

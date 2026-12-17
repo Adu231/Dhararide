@@ -84,6 +84,13 @@ export class HttpSmsGatewayAdapter implements SmsGatewayAdapter {
     return `dharride_${digest.slice(0, 32)}`;
   }
 
+  private static isConfirmedPreConnectFailure(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const cause = (error as Error & { cause?: { code?: string } }).cause;
+    const code = cause?.code ?? (error as Error & { code?: string }).code;
+    return code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN';
+  }
+
   private static formatOtpMessage(input: SmsOtpDispatchInput): string {
     // Uppercase alphabetic OTPs ([A-Z]{6}) are transmitted verbatim; SIM operator/provider must support alphabetic OTP content.
     return `Your DharRide token is: ${input.otp}.`;
@@ -132,53 +139,78 @@ export class HttpSmsGatewayAdapter implements SmsGatewayAdapter {
         );
       }
 
-      if (response.status !== 202) {
-        this.logger?.warn('SMSGate dispatch rejected', {
+      if (response.status === 502 || response.status === 504) {
+        this.logger?.warn('SMSGate dispatch gateway/proxy error', {
           purpose: input.purpose,
           status: response.status,
         });
         throw new AppError(
-          'Unable to deliver OTP via SMS gateway. Please try again later.',
+          'Unable to confirm OTP delivery via SMS gateway. Please try again later.',
           503,
-          'SERVICE_UNAVAILABLE',
+          'SMS_DISPATCH_AMBIGUOUS',
         );
       }
 
-      const accepted = payload?.success === true;
-      const messageId =
-        typeof payload?.messageId === 'string' && payload.messageId.trim().length > 0
-          ? payload.messageId.trim()
-          : undefined;
+      if (response.status >= 200 && response.status < 300) {
+        const isExpected202 = response.status === 202;
+        const accepted = payload?.success === true;
+        const messageId =
+          typeof payload?.messageId === 'string' && payload.messageId.trim().length > 0
+            ? payload.messageId.trim()
+            : undefined;
 
-      if (!accepted || !messageId) {
-        this.logger?.warn('SMSGate dispatch returned invalid 202 payload', {
-          purpose: input.purpose,
-          status: response.status,
-        });
-        throw new AppError(
-          'Unable to deliver OTP via SMS gateway. Please try again later.',
-          503,
-          'SERVICE_UNAVAILABLE',
-        );
+        if (!isExpected202 || !accepted || !messageId) {
+          this.logger?.warn('SMSGate dispatch returned malformed or schema-invalid 2xx response', {
+            purpose: input.purpose,
+            status: response.status,
+          });
+          throw new AppError(
+            'Unable to confirm OTP delivery via SMS gateway. Please try again later.',
+            503,
+            'SMS_DISPATCH_AMBIGUOUS',
+          );
+        }
+
+        return {
+          accepted: true,
+          providerMessageId: messageId,
+        };
       }
 
-      return {
-        accepted: true,
-        providerMessageId: messageId,
-      };
-    } catch (error) {
-      if (error instanceof AppError) {
-        throw error;
-      }
-      const isTimeout = error instanceof Error && error.name === 'AbortError';
-      this.logger?.warn('SMSGate dispatch request failed', {
+      this.logger?.warn('SMSGate dispatch rejected', {
         purpose: input.purpose,
-        reason: isTimeout ? 'timeout' : 'network_error',
+        status: response.status,
       });
       throw new AppError(
         'Unable to deliver OTP via SMS gateway. Please try again later.',
         503,
         'SERVICE_UNAVAILABLE',
+      );
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      const isTimeout = error instanceof Error && error.name === 'AbortError';
+      const isConfirmedNoConnect =
+        !isTimeout && HttpSmsGatewayAdapter.isConfirmedPreConnectFailure(error);
+      const code = isTimeout
+        ? 'SMS_DISPATCH_TIMEOUT'
+        : isConfirmedNoConnect
+          ? 'SERVICE_UNAVAILABLE'
+          : 'SMS_DISPATCH_AMBIGUOUS';
+
+      this.logger?.warn('SMSGate dispatch request failed', {
+        purpose: input.purpose,
+        reason: isTimeout
+          ? 'timeout'
+          : isConfirmedNoConnect
+            ? 'connection_refused_or_dns'
+            : 'ambiguous_transport_error',
+      });
+      throw new AppError(
+        'Unable to deliver OTP via SMS gateway. Please try again later.',
+        503,
+        code,
       );
     } finally {
       clearTimeout(timer);

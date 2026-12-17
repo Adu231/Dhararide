@@ -58,8 +58,14 @@ export function createErrorHandler(logger: Logger) {
         success: false,
         message: safeMessage,
         code: err.code,
+        ...(err.retryAfterSeconds !== undefined
+          ? { retryAfterSeconds: err.retryAfterSeconds }
+          : {}),
         requestId,
       };
+      if (err.retryAfterSeconds !== undefined) {
+        res.setHeader('Retry-After', String(err.retryAfterSeconds));
+      }
       res.status(err.statusCode).json(body);
       return;
     }

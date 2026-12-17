@@ -181,9 +181,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/customer-register',
         pageBuilder: (context, state) {
           final phone = state.uri.queryParameters['phone'] ?? '';
+          final extraMap = state.extra is Map ? state.extra as Map : null;
+          final verifiedPhoneToken = extraMap?['verifiedPhoneToken']?.toString();
           return _buildFadeSlidePage(
             state,
-            CustomerRegisterScreen(verifiedPhone: phone),
+            CustomerRegisterScreen(
+              verifiedPhone: phone,
+              verifiedPhoneToken: verifiedPhoneToken,
+            ),
           );
         },
       ),

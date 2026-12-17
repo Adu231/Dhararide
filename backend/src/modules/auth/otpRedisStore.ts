@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { type Logger, sanitizeLogString } from '../../logs/logger';
 import { type RedisCommandClient } from '../../redis/redisClient';
 import { AppError } from '../../utils/appError';
@@ -10,6 +11,12 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+export interface CooldownLockResult {
+  acquired: boolean;
+  lockToken?: string;
+  retryAfterSeconds: number;
+}
+
 export interface OtpStore {
   consumeRateLimit(
     scope: string,
@@ -17,11 +24,41 @@ export interface OtpStore {
     limit: number,
     windowSeconds: number,
   ): Promise<RateLimitResult>;
+  refundRateLimitSlot?(scope: string, identifier: string): Promise<void>;
+  acquireOtpCooldownLock?(
+    purpose: OtpPurpose,
+    subjectKey: string,
+    cooldownSeconds: number,
+  ): Promise<CooldownLockResult>;
+  releaseOtpCooldownLock?(
+    purpose: OtpPurpose,
+    subjectKey: string,
+    lockToken: string,
+  ): Promise<void>;
   getOtpRecord(purpose: OtpPurpose, subjectKey: string): Promise<OtpRecord | null>;
   saveOtpRecord(record: OtpRecord, ttlSeconds: number): Promise<void>;
   updateOtpRecord(record: OtpRecord): Promise<void>;
   deleteOtpRecord(purpose: OtpPurpose, subjectKey: string): Promise<void>;
 }
+
+const RELEASE_COOLDOWN_LOCK_LUA = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+end
+return 0
+`;
+
+const SAFE_REFUND_RATE_LIMIT_LUA = `
+local current = tonumber(redis.call("GET", KEYS[1]))
+if current == nil or current <= 0 then
+  return 0
+end
+if current == 1 then
+  redis.call("DEL", KEYS[1])
+  return 0
+end
+return tonumber(redis.call("DECR", KEYS[1]))
+`;
 
 export class RedisOtpStore implements OtpStore {
   private readonly getRedisClient: () => RedisCommandClient | null;
@@ -53,6 +90,10 @@ export class RedisOtpStore implements OtpStore {
 
   private buildRateKey(scope: string, identifier: string): string {
     return `auth:rl:${scope}:${sha256Hex(identifier)}`;
+  }
+
+  private buildCooldownKey(purpose: OtpPurpose, subjectKey: string): string {
+    return `auth:otp:cooldown:${purpose}:${sha256Hex(subjectKey)}`;
   }
 
   private handleRedisError(operation: string, error: unknown): never {
@@ -92,6 +133,81 @@ export class RedisOtpStore implements OtpStore {
       };
     } catch (error) {
       this.handleRedisError('consumeRateLimit', error);
+    }
+  }
+
+  public async refundRateLimitSlot(scope: string, identifier: string): Promise<void> {
+    const client = this.requireClient();
+    const key = this.buildRateKey(scope, identifier);
+
+    try {
+      if (typeof client.eval === 'function') {
+        await client.eval(SAFE_REFUND_RATE_LIMIT_LUA, [key], []);
+      } else {
+        const raw = await client.get<string | number>(key);
+        const current = typeof raw === 'number' ? raw : Number(raw);
+        if (Number.isFinite(current) && current <= 1) {
+          await client.del(key);
+        }
+      }
+    } catch (error) {
+      this.handleRedisError('refundRateLimitSlot', error);
+    }
+  }
+
+  public async acquireOtpCooldownLock(
+    purpose: OtpPurpose,
+    subjectKey: string,
+    cooldownSeconds: number,
+  ): Promise<CooldownLockResult> {
+    const client = this.requireClient();
+    const key = this.buildCooldownKey(purpose, subjectKey);
+    const lockToken = crypto.randomUUID();
+    const ttlSeconds = Math.max(1, Math.ceil(cooldownSeconds));
+
+    try {
+      const result = await client.set(key, lockToken, {
+        ex: ttlSeconds,
+        nx: true,
+      });
+      if (result === 'OK') {
+        return {
+          acquired: true,
+          lockToken,
+          retryAfterSeconds: ttlSeconds,
+        };
+      }
+
+      const remainingTtl = await client.ttl(key);
+      return {
+        acquired: false,
+        retryAfterSeconds: remainingTtl > 0 ? remainingTtl : ttlSeconds,
+      };
+    } catch (error) {
+      this.handleRedisError('acquireOtpCooldownLock', error);
+    }
+  }
+
+  public async releaseOtpCooldownLock(
+    purpose: OtpPurpose,
+    subjectKey: string,
+    lockToken: string,
+  ): Promise<void> {
+    if (!lockToken) return;
+    const client = this.requireClient();
+    const key = this.buildCooldownKey(purpose, subjectKey);
+
+    try {
+      if (typeof client.eval === 'function') {
+        await client.eval(RELEASE_COOLDOWN_LOCK_LUA, [key], [lockToken]);
+      } else {
+        const current = await client.get<string>(key);
+        if (current === lockToken) {
+          await client.del(key);
+        }
+      }
+    } catch (error) {
+      this.handleRedisError('releaseOtpCooldownLock', error);
     }
   }
 

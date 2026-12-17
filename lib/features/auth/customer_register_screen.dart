@@ -2,20 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/models/enums.dart';
+import '../../data/repositories/api_repository_support.dart';
 import '../../data/repositories/user_repository.dart';
 import '../../data/session/session_manager.dart';
 
 class CustomerRegisterScreen extends ConsumerStatefulWidget {
   final String verifiedPhone;
+  final String? verifiedPhoneToken;
 
   const CustomerRegisterScreen({
     super.key,
     required this.verifiedPhone,
+    this.verifiedPhoneToken,
   });
 
   @override
@@ -39,7 +44,8 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
     super.dispose();
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
     final name = _nameController.text.trim();
     final cleanPhone = widget.verifiedPhone
         .trim()
@@ -58,7 +64,7 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
       return;
     }
 
-    if (name.isEmpty) {
+    if (name.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -70,9 +76,64 @@ class _CustomerRegisterScreenState extends ConsumerState<CustomerRegisterScreen>
       return;
     }
 
+    final isApiMode =
+        ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.api;
+
+    if (isApiMode) {
+      final token = widget.verifiedPhoneToken?.trim() ?? '';
+      if (token.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(strings.verifyPhoneBeforeSubmitError),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() => _isSubmitting = true);
+      try {
+        final session = await ref.read(customerAuthServiceProvider).registerCustomer(
+              verifiedPhoneToken: token,
+              name: name,
+              language: _selectedLanguage,
+            );
+        if (!mounted) return;
+        ref.read(languageProvider.notifier).setLanguage(_selectedLanguage);
+        ref.read(currentUserProvider.notifier).login(
+              session.user,
+              accessToken: session.accessToken,
+              refreshToken: session.refreshToken,
+              expiresAt: session.expiresAt,
+              refreshExpiresAt: session.refreshExpiresAt,
+              persist: true,
+            );
+        context.go('/customer/home');
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(strings.otpNetworkError),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+      return;
+    }
+
     setState(() => _isSubmitting = true);
 
-    // 1. Create the new customer account in repository
+    // Local development/test-only repository fallback
     final userRepo = ref.read(userRepositoryProvider.notifier);
     final newUser = userRepo.registerCustomer(
       name: name,

@@ -5,12 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/brand/brand_config.dart';
+import '../../core/localization/app_strings.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/auto_rickshaw_icon.dart';
 import '../../core/widgets/custom_buttons.dart';
 import '../../core/widgets/responsive_container.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/models/enums.dart';
+import '../../data/repositories/api_repository_support.dart';
 import '../../data/repositories/driver_repository.dart';
 import '../../data/repositories/ride_repository.dart';
 import '../../data/repositories/user_repository.dart';
@@ -38,7 +42,7 @@ class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
     this.enableDevTools = kDebugMode,
-    this.resendCooldownSeconds = 30,
+    this.resendCooldownSeconds = 40,
     this.otpExpirySeconds = 120,
     this.maxOtpAttempts = 5,
     this.onVerifyOtp,
@@ -77,11 +81,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _expiryTimer = null;
   }
 
-  void _startOtpTimers() {
+  void _startOtpTimers({int? resendSeconds, int? expirySeconds}) {
     _cancelTimers();
-    _resendSecondsRemaining = widget.resendCooldownSeconds;
-    _otpExpirySecondsRemaining = widget.otpExpirySeconds;
-    _otpExpired = widget.otpExpirySeconds <= 0;
+    _resendSecondsRemaining = resendSeconds ?? widget.resendCooldownSeconds;
+    _otpExpirySecondsRemaining = expirySeconds ?? widget.otpExpirySeconds;
+    _otpExpired = _otpExpirySecondsRemaining <= 0;
 
     if (_resendSecondsRemaining > 0) {
       _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -143,11 +147,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool get _isRetryLimitExhausted => _otpAttempts >= widget.maxOtpAttempts;
 
-  void _handleSendOtp() {
+  Future<void> _handleSendOtp() async {
+    if (_isLoading || (_isOtpSent && _resendSecondsRemaining > 0)) return;
     final phone = _cleanPhone;
     final strings = ref.read(stringsProvider);
 
-    if (phone.length < 10) {
+    if (phone.length < 10 || !RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
       setState(() => _inlineError = strings.invalidMobileError);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -166,7 +171,77 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _inlineError = null;
     });
 
-    // Simulate async dispatch delay while preparing backend SMS OTP request hook
+    final isApiMode =
+        ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.api;
+
+    if (isApiMode) {
+      try {
+        final result = await ref
+            .read(customerAuthServiceProvider)
+            .sendOtp(phone: phone);
+        if (!mounted) return;
+        _otpController.clear();
+        setState(() {
+          _isLoading = false;
+          _isOtpSent = true;
+          _otpAttempts = 0;
+          _inlineError = null;
+          _startOtpTimers(
+            resendSeconds: result.resendCooldownSeconds,
+            expirySeconds: result.otpExpiresInSeconds,
+          );
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isMr
+                  ? '+91 $phone वर ६-अक्षरी OTP पाठवला आहे'
+                  : '6-letter OTP sent to +91 $phone',
+              style: const TextStyle(color: Colors.white),
+            ),
+            backgroundColor: AppColors.success,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        final errorMsg = _mapSendOtpErrorMessage(e, strings);
+        setState(() {
+          _isLoading = false;
+          _inlineError = errorMsg;
+          if (e.errorCode == 'OTP_RESEND_COOLDOWN' &&
+              e.retryAfterSeconds != null &&
+              e.retryAfterSeconds! > 0) {
+            _syncResendCooldownTimer(e.retryAfterSeconds!);
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMsg, style: const TextStyle(color: Colors.white)),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _inlineError = strings.otpSendFailedError;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.otpSendFailedError,
+              style: const TextStyle(color: Colors.white),
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+      return;
+    }
+
+    // Development/test-only local simulation when no backend API URL is configured
     Future.delayed(const Duration(milliseconds: 350), () {
       if (!mounted) return;
       _otpController.clear();
@@ -191,6 +266,41 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
       );
     });
+  }
+
+  void _syncResendCooldownTimer(int seconds) {
+    _resendTimer?.cancel();
+    _resendSecondsRemaining = seconds;
+    if (_resendSecondsRemaining > 0) {
+      _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        if (_resendSecondsRemaining <= 1) {
+          timer.cancel();
+          setState(() => _resendSecondsRemaining = 0);
+        } else {
+          setState(() => _resendSecondsRemaining--);
+        }
+      });
+    }
+  }
+
+  String _mapSendOtpErrorMessage(ApiException e, AppStrings strings) {
+    if (e.isBackendNotConfigured) {
+      return strings.otpVerificationUnavailableError;
+    }
+    if (e.isTimeout || e.isNetworkFailure) {
+      return strings.otpNetworkError;
+    }
+    if (e.errorCode == 'RATE_LIMIT_EXCEEDED' && e.retryAfterSeconds != null) {
+      return '${e.message} (Retry in ${e.retryAfterSeconds}s)';
+    }
+    if (e.message.trim().isNotEmpty) {
+      return e.message;
+    }
+    return strings.otpSendFailedError;
   }
 
   Future<void> _handleVerifyOtp() async {
@@ -231,6 +341,126 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _isLoading = true;
       _inlineError = null;
     });
+
+    final isApiMode =
+        ref.read(repositoryDataSourceModeProvider) == RepositoryDataSourceMode.api;
+
+    if (widget.onVerifyOtp == null && isApiMode) {
+      try {
+        final verifyResult = await ref
+            .read(customerAuthServiceProvider)
+            .verifyOtp(phone: phone, otp: otp);
+        if (!mounted) return;
+
+        _cancelTimers();
+        setState(() => _isLoading = false);
+
+        if (!verifyResult.exists) {
+          context.push(
+            '/customer-register?phone=$phone',
+            extra: {'verifiedPhoneToken': verifyResult.verifiedPhoneToken},
+          );
+          return;
+        }
+
+        final existingUser = verifyResult.user!;
+        if (existingUser.role == UserRole.admin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                strings.isMr
+                    ? 'ॲडमिन पॅनेल केवळ वेब पोर्टलवरून उपलब्ध आहे.'
+                    : 'Admin Panel is only accessible via the separate web portal.',
+                style: const TextStyle(color: Colors.white),
+              ),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return;
+        }
+
+        ref.read(currentDriverProvider.notifier).setDriver(null);
+        ref.read(rideRepositoryProvider.notifier).clearActiveRide();
+
+        ref.read(currentUserProvider.notifier).login(
+              existingUser,
+              accessToken: verifyResult.accessToken,
+              refreshToken: verifyResult.refreshToken,
+              expiresAt: verifyResult.expiresAt,
+              refreshExpiresAt: verifyResult.refreshExpiresAt,
+              persist: true,
+            );
+        if (existingUser.language != ref.read(languageProvider)) {
+          ref.read(languageProvider.notifier).setLanguage(existingUser.language);
+        }
+
+        if (existingUser.role == UserRole.driver) {
+          final drivers = ref.read(driverRepositoryProvider);
+          final driver = drivers
+              .where((d) =>
+                  (d.userId.isNotEmpty && d.userId == existingUser.id) ||
+                  (existingUser.phone.isNotEmpty && d.phone == existingUser.phone))
+              .firstOrNull;
+          ref.read(currentDriverProvider.notifier).setDriver(driver);
+          if (driver == null || driver.verificationStatus == DriverVerificationStatus.pending) {
+            context.go('/driver/pending');
+          } else {
+            context.go('/driver/home');
+          }
+        } else {
+          context.go('/customer/home');
+        }
+        return;
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        final code = e.errorCode?.trim();
+        if (code == 'OTP_EXPIRED') {
+          _expiryTimer?.cancel();
+          setState(() {
+            _isLoading = false;
+            _otpExpired = true;
+            _otpExpirySecondsRemaining = 0;
+            _inlineError = strings.otpExpiredError;
+          });
+          return;
+        }
+        if (code == 'OTP_MAX_ATTEMPTS_EXCEEDED') {
+          setState(() {
+            _isLoading = false;
+            _otpAttempts = widget.maxOtpAttempts;
+            _inlineError = strings.otpRetryLimitExhaustedError;
+          });
+          return;
+        }
+        if (code == 'INVALID_OTP') {
+          setState(() {
+            _isLoading = false;
+            _otpAttempts += 1;
+            final remaining = widget.maxOtpAttempts - _otpAttempts;
+            _inlineError = remaining > 0
+                ? strings.incorrectOtpAttemptsRemaining(remaining)
+                : strings.otpRetryLimitExhaustedError;
+          });
+          return;
+        }
+        setState(() {
+          _isLoading = false;
+          _inlineError = (e.isTimeout || e.isNetworkFailure)
+              ? strings.otpNetworkError
+              : (e.isBackendNotConfigured
+                  ? strings.otpVerificationUnavailableError
+                  : e.message);
+        });
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _inlineError = strings.otpNetworkError;
+        });
+        return;
+      }
+    }
 
     OtpVerificationStatus verificationStatus = OtpVerificationStatus.verified;
     if (widget.onVerifyOtp != null) {

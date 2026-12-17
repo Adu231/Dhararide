@@ -165,7 +165,7 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(7776000).default(2592000),
   OTP_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
-  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(30),
+  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(40),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
   ADMIN_STEP_UP_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   SMS_GATEWAY_ENABLED: z

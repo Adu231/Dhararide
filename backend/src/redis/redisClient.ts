@@ -14,12 +14,17 @@ export interface RedisCommandClient extends RedisPingClient {
   set(
     key: string,
     value: string,
-    options?: { ex?: number },
+    options?: { ex?: number; nx?: boolean },
   ): Promise<string | null>;
   del(...keys: string[]): Promise<number>;
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
   ttl(key: string): Promise<number>;
+  eval?<TResult = unknown>(
+    script: string,
+    keys: string[],
+    args: Array<string | number>,
+  ): Promise<TResult>;
 }
 
 export interface RedisDispatchCommandClient extends RedisCommandClient {

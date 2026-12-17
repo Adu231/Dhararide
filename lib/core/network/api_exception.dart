@@ -18,12 +18,14 @@ class ApiException implements Exception {
   final String message;
   final int? statusCode;
   final String? errorCode;
+  final int? retryAfterSeconds;
 
   const ApiException({
     required this.type,
     required this.message,
     this.statusCode,
     this.errorCode,
+    this.retryAfterSeconds,
   });
 
   bool get isBackendNotConfigured => type == ApiErrorType.backendNotConfigured;
